@@ -1,13 +1,12 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Brain,
   Volume2,
   RotateCw,
   CheckCircle2,
   Clock,
-  Sparkles,
   Layers,
   Flame,
 } from "lucide-react";
@@ -20,11 +19,14 @@ import {
 } from "@/types";
 import { speakNativeAudio } from "@/lib/utils";
 import { IpaBadge } from "@/components/IpaBadge";
+import { ErrorBanner } from "@/components/ErrorBanner";
 
 export default function FSRSVocabularyPage() {
   const { activeLanguage, refreshUser } = useApp();
   const [deck, setDeck] = useState<FSRSDeckOverviewResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Active Flashcard Review State
   const [currentIndex, setCurrentIndex] = useState<number>(0);
@@ -33,22 +35,26 @@ export default function FSRSVocabularyPage() {
   const [lastReviewFeedback, setLastReviewFeedback] =
     useState<SubmitFSRSReviewResponse | null>(null);
 
-  const loadDeck = async () => {
+  const loadDeck = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await apiClient.getFSRSDeck(activeLanguage);
       setDeck(res);
       setCurrentIndex(0);
       setIsFlipped(false);
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải danh sách thẻ từ vựng.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeLanguage]);
 
   useEffect(() => {
     setLastReviewFeedback(null);
-    loadDeck();
-  }, [activeLanguage]);
+    setActionError(null);
+    void loadDeck();
+  }, [loadDeck]);
 
   const speakText = (text: string) => {
     speakNativeAudio(text, activeLanguage);
@@ -62,6 +68,7 @@ export default function FSRSVocabularyPage() {
   const handleRateCard = async (rating: 1 | 2 | 3 | 4) => {
     if (!activeCard) return;
     setSubmittingRating(true);
+    setActionError(null);
     try {
       const res = await apiClient.submitFSRSReview({
         user_vocabulary_id: activeCard.user_vocabulary_id,
@@ -71,6 +78,8 @@ export default function FSRSVocabularyPage() {
       setLastReviewFeedback(res);
       await loadDeck();
       await refreshUser();
+    } catch (err) {
+      setActionError((err as Error).message || "Không thể lưu kết quả ôn tập.");
     } finally {
       setSubmittingRating(false);
     }
@@ -79,8 +88,20 @@ export default function FSRSVocabularyPage() {
   if (loading) {
     return (
       <div className="p-8 space-y-6">
-        <div className="h-28 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
-        <div className="h-96 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
+        <div className="h-28 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 animate-pulse" />
+        <div className="h-96 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (error || !deck) {
+    return (
+      <div className="p-6 lg:p-8 max-w-7xl mx-auto">
+        <ErrorBanner
+          title="Không thể tải Sổ từ vựng"
+          message={error}
+          onRetry={() => void loadDeck()}
+        />
       </div>
     );
   }
@@ -90,7 +111,7 @@ export default function FSRSVocabularyPage() {
       {/* Header Banner */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-sm">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-500/10 border border-sky-500/20 text-sky-600 dark:text-sky-400 text-xs font-semibold">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-600/25 text-[#0F766E] dark:text-teal-400 text-xs font-semibold">
             <Brain className="w-3.5 h-3.5" />
             Ghi nhớ ngắt quãng thông minh
           </div>
@@ -138,10 +159,17 @@ export default function FSRSVocabularyPage() {
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{lastReviewFeedback.scheduler_message_vi}</span>
           </div>
-          <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold shrink-0">
+          <span className="px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold shrink-0">
             +{lastReviewFeedback.xp_awarded} XP
           </span>
         </div>
+      )}
+
+      {actionError && (
+        <ErrorBanner
+          title="Lỗi cập nhật thẻ từ vựng"
+          message={actionError}
+        />
       )}
 
       {deck && activeCard && (
@@ -175,24 +203,38 @@ export default function FSRSVocabularyPage() {
 
               {/* Flashcard Body */}
               <div
-                onClick={() => setIsFlipped(!isFlipped)}
-                className="cursor-pointer rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 hover:border-[#0F766E]/50 p-8 min-h-[260px] flex flex-col items-center justify-center text-center transition space-y-4 shadow-sm"
+                role="button"
+                tabIndex={0}
+                aria-pressed={isFlipped}
+                aria-label={`Lật thẻ từ vựng ${activeCard.term}`}
+                onClick={() => setIsFlipped((v) => !v)}
+                onKeyDown={(e) => {
+                  if (e.target !== e.currentTarget && (e.target as HTMLElement).closest("button")) {
+                    return;
+                  }
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setIsFlipped((v) => !v);
+                  }
+                }}
+                className="cursor-pointer rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 hover:border-[#0F766E]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] p-8 min-h-[260px] flex flex-col items-center justify-center text-center transition space-y-4 shadow-sm"
               >
                 <div className="flex items-center gap-3">
                   <h2
                     className={`${
-                      activeLanguage === "zh" ? "text-5xl font-hanzi" : "text-4xl"
+                      activeLanguage === "zh" ? "text-5xl font-chinese" : "text-4xl"
                     } font-bold text-slate-900 dark:text-white tracking-wide`}
                   >
                     {activeCard.term}
                   </h2>
                   <button
                     type="button"
+                    aria-label={`Nghe phát âm ${activeCard.term}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       speakText(activeCard.term);
                     }}
-                    className="p-2.5 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 hover:bg-stone-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0F766E] dark:text-teal-400 transition"
+                    className="p-2.5 rounded-md border border-stone-200 dark:border-slate-700 bg-stone-50 hover:bg-stone-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-[#0F766E] dark:text-teal-400 transition"
                   >
                     <Volume2 className="w-5 h-5" />
                   </button>
@@ -207,7 +249,7 @@ export default function FSRSVocabularyPage() {
                 )}
 
                 {activeCard.sino_vietnamese && (
-                  <div className="text-xs px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  <div className="text-xs px-3 py-1 rounded-md bg-amber-50 dark:bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30">
                     Âm Hán-Việt: <strong>{activeCard.sino_vietnamese}</strong>
                   </div>
                 )}

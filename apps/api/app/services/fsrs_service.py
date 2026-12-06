@@ -225,9 +225,19 @@ async def get_fsrs_deck_overview(
         else:
             review_count += 1
 
-        elapsed = max(0, uv.elapsed_days)
-        ret = compute_retrievability(elapsed, uv.stability)
-        retentions.append(ret)
+        if uv.last_reviewed_at is not None:
+            last_aware = (
+                uv.last_reviewed_at
+                if uv.last_reviewed_at.tzinfo is not None
+                else uv.last_reviewed_at.replace(tzinfo=timezone.utc)
+            )
+            live_elapsed_days = max(0.0, (now - last_aware).total_seconds() / 86400.0)
+            ret = compute_retrievability(live_elapsed_days, uv.stability)
+            retentions.append(ret)
+            elapsed = max(0, int(live_elapsed_days))
+        else:
+            elapsed = max(0, uv.elapsed_days)
+            ret = compute_retrievability(elapsed, uv.stability) if uv.reps > 0 else 0.0
 
         cards.append(
             FSRSCardSchema(
@@ -261,7 +271,7 @@ async def get_fsrs_deck_overview(
             )
         )
 
-    avg_ret = round(sum(retentions) / len(retentions), 1) if retentions else 92.0
+    avg_ret = round(sum(retentions) / len(retentions), 1) if retentions else 0.0
     return FSRSDeckOverviewResponse(
         language_code=language_code,  # type: ignore[arg-type]
         total_cards=len(cards),

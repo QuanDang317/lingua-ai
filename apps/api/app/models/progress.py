@@ -92,12 +92,12 @@ class SkillAssessment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     language_code: Mapped[str] = mapped_column(
         String(10), ForeignKey("languages.code", ondelete="CASCADE"), nullable=False
     )
-    listening_score: Mapped[float] = mapped_column(Float, nullable=False, default=45.0)
-    speaking_score: Mapped[float] = mapped_column(Float, nullable=False, default=40.0)
-    reading_score: Mapped[float] = mapped_column(Float, nullable=False, default=50.0)
-    writing_score: Mapped[float] = mapped_column(Float, nullable=False, default=42.0)
-    vocabulary_score: Mapped[float] = mapped_column(Float, nullable=False, default=48.0)
-    grammar_score: Mapped[float] = mapped_column(Float, nullable=False, default=46.0)
+    listening_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    speaking_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    reading_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    writing_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    vocabulary_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    grammar_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     current_level_code: Mapped[str] = mapped_column(String(30), nullable=False, default="A1")
     cefr_estimate: Mapped[str | None] = mapped_column(String(20), nullable=True)
     hsk3_estimate: Mapped[str | None] = mapped_column(String(50), nullable=True)

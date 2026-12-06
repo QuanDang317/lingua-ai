@@ -1,18 +1,19 @@
+# Production note: set strong POSTGRES_PASSWORD and JWT_SECRET_KEY in .env (never reuse dev defaults in prod).
 services:
   postgres:
     image: postgres:16-alpine
     container_name: linguaai-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: lingua
-      POSTGRES_PASSWORD: lingua_secret
-      POSTGRES_DB: linguaai
+      POSTGRES_USER: ${POSTGRES_USER:-lingua}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lingua_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-linguaai}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lingua -d linguaai"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lingua} -d ${POSTGRES_DB:-linguaai}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -38,13 +39,21 @@ services:
     container_name: linguaai-api
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://lingua:lingua_secret@postgres:5432/linguaai
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lingua}:${POSTGRES_PASSWORD:-lingua_secret}@postgres:5432/${POSTGRES_DB:-linguaai}
       AUTO_FALLBACK_SQLITE: "false"
       REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?set JWT_SECRET_KEY in .env}
     ports:
       - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     depends_on:
       postgres:
         condition: service_healthy
@@ -58,14 +67,22 @@ services:
     container_name: linguaai-web
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
       NEXT_PUBLIC_WS_URL: ws://localhost:8000/api/v1
     ports:
       - "3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000', (r) => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   postgres_data:

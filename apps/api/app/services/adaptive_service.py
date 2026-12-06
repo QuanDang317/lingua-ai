@@ -1,13 +1,21 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.curriculum import Course, LearningPath, ProficiencyLevel
-from app.models.progress import LearningMistake, LearningProgress, SkillAssessment
+from app.models.exam import ExamAttempt
+from app.models.progress import (
+    ExerciseAttempt,
+    LearningMistake,
+    LearningProgress,
+    SkillAssessment,
+)
 from app.models.user import UserProfile
+from app.models.vocabulary import UserVocabulary, VocabularyReview
+from app.models.voice import AIConversation
 from app.schemas.adaptive import (
     AdaptiveAnalyticsHubResponse,
     GamificationBadgeItem,
@@ -31,32 +39,32 @@ def build_skill_radar(skill: SkillAssessment | None) -> list[SkillRadarMetric]:
         SkillRadarMetric(
             skill="Listening",
             label_vi="Nghe hiểu",
-            score=round(skill.listening_score if skill else 62.0, 1),
+            score=round(skill.listening_score if skill else 0.0, 1),
         ),
         SkillRadarMetric(
             skill="Speaking",
             label_vi="Nói & Phát âm",
-            score=round(skill.speaking_score if skill else 58.0, 1),
+            score=round(skill.speaking_score if skill else 0.0, 1),
         ),
         SkillRadarMetric(
             skill="Reading",
             label_vi="Đọc hiểu",
-            score=round(skill.reading_score if skill else 68.0, 1),
+            score=round(skill.reading_score if skill else 0.0, 1),
         ),
         SkillRadarMetric(
             skill="Writing",
             label_vi="Viết & Chữ Hán",
-            score=round(skill.writing_score if skill else 56.0, 1),
+            score=round(skill.writing_score if skill else 0.0, 1),
         ),
         SkillRadarMetric(
             skill="Vocabulary",
             label_vi="Từ vựng",
-            score=round(skill.vocabulary_score if skill else 70.0, 1),
+            score=round(skill.vocabulary_score if skill else 0.0, 1),
         ),
         SkillRadarMetric(
             skill="Grammar",
             label_vi="Ngữ pháp",
-            score=round(skill.grammar_score if skill else 64.0, 1),
+            score=round(skill.grammar_score if skill else 0.0, 1),
         ),
     ]
 
@@ -390,16 +398,20 @@ async def submit_placement_test(
             cefr_est = "CEFR A1 Foundation"
         hsk2_eq = None
     else:
-        if overall_pct >= 80:
-            assigned_code = "HSK30-B1"
-            cefr_est = "HSK 3.0 Sơ cấp Cấp 1–2 (500–1272 từ)"
-            hsk2_eq = "Tương đương HSK 2.0 Level 2–3"
-        elif overall_pct >= 50:
-            assigned_code = "HSK30-B1"
-            cefr_est = "HSK 3.0 Band 1 (500 từ)"
+        if overall_pct >= 85:
+            assigned_code = "HSK3-L3"
+            cefr_est = "HSK 3.0 Sơ cấp Cấp 3 & HSKK Sơ cấp (2.245 từ)"
+            hsk2_eq = "Tương đương HSK 2.0 Level 4"
+        elif overall_pct >= 65:
+            assigned_code = "HSK3-L2"
+            cefr_est = "HSK 3.0 Sơ cấp Cấp 2 (1.272 từ)"
+            hsk2_eq = "Tương đương HSK 2.0 Level 3"
+        elif overall_pct >= 40:
+            assigned_code = "HSK3-L1"
+            cefr_est = "HSK 3.0 Sơ cấp Cấp 1 (500 từ)"
             hsk2_eq = "Tương đương HSK 2.0 Level 1–2"
         else:
-            assigned_code = "PINYIN-FOUNDATION"
+            assigned_code = "PINYIN"
             cefr_est = "Nền tảng Pinyin, Thanh điệu & Biến điệu"
             hsk2_eq = "Pre-HSK 2.0 Level 1"
 
@@ -476,7 +488,7 @@ async def submit_placement_test(
                                     course_id=c.id,
                                     lesson_id=ls.id,
                                     status="unlocked",
-                                    best_score=85.0 if idx == 0 and overall_pct >= 75 else 0.0,
+                                    best_score=0.0,
                                     unlocked_at=datetime.now(timezone.utc),
                                 )
                             )
@@ -802,6 +814,119 @@ async def submit_remediation_session(
 # ==============================================================================
 # 3. COMPREHENSIVE ANALYTICS, STREAK & GAMIFICATION HUB
 # ==============================================================================
+_WEEKDAY_LABELS_VI = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+
+
+def _to_utc_date(dt: datetime) -> date:
+    aware = dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+    return aware.astimezone(timezone.utc).date()
+
+
+async def _compute_weekly_study_series(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    goal_min: int,
+) -> list[WeeklyStudyPoint]:
+    """Aggregate actual 7-day UTC study minutes & XP from ExerciseAttempt, VocabularyReview, AIConversation, and ExamAttempt."""
+    now_utc = datetime.now(timezone.utc)
+    today_utc = now_utc.date()
+    days = [today_utc - timedelta(days=offset) for offset in range(6, -1, -1)]
+    start_dt = datetime.combine(days[0], datetime.min.time(), tzinfo=timezone.utc)
+
+    minutes_by_day: dict[date, int] = {d: 0 for d in days}
+    xp_by_day: dict[date, int] = {d: 0 for d in days}
+    vocab_ms_by_day: dict[date, int] = {d: 0 for d in days}
+
+    exercise_rows = (
+        await db.execute(
+            select(ExerciseAttempt.created_at, ExerciseAttempt.passed).where(
+                ExerciseAttempt.user_id == user_id,
+                ExerciseAttempt.created_at >= start_dt,
+            )
+        )
+    ).all()
+    for created_at, passed in exercise_rows:
+        d = _to_utc_date(created_at)
+        if d in minutes_by_day:
+            minutes_by_day[d] += 10 if passed else 5
+            xp_by_day[d] += 20 if passed else 5
+
+    vocab_rows = (
+        await db.execute(
+            select(
+                VocabularyReview.reviewed_at,
+                VocabularyReview.review_duration_ms,
+                VocabularyReview.rating,
+            )
+            .join(UserVocabulary, VocabularyReview.user_vocabulary_id == UserVocabulary.id)
+            .where(
+                UserVocabulary.user_id == user_id,
+                VocabularyReview.reviewed_at >= start_dt,
+            )
+        )
+    ).all()
+    for reviewed_at, duration_ms, rating in vocab_rows:
+        d = _to_utc_date(reviewed_at)
+        if d in minutes_by_day:
+            vocab_ms_by_day[d] += max(0, int(duration_ms or 0))
+            xp_by_day[d] += 5 if rating == 1 else (15 if rating >= 3 else 10)
+
+    for d, total_ms in vocab_ms_by_day.items():
+        if total_ms > 0:
+            minutes_by_day[d] += max(1, round(total_ms / 60_000))
+
+    voice_rows = (
+        await db.execute(
+            select(
+                AIConversation.created_at,
+                AIConversation.duration_seconds,
+                AIConversation.status,
+            ).where(
+                AIConversation.user_id == user_id,
+                AIConversation.created_at >= start_dt,
+            )
+        )
+    ).all()
+    for created_at, duration_seconds, conv_status in voice_rows:
+        d = _to_utc_date(created_at)
+        if d in minutes_by_day and (duration_seconds > 0 or conv_status == "completed"):
+            minutes_by_day[d] += max(1, round(duration_seconds / 60)) if duration_seconds > 0 else 1
+            xp_by_day[d] += 25 if conv_status == "completed" else 10
+
+    exam_rows = (
+        await db.execute(
+            select(
+                ExamAttempt.created_at,
+                ExamAttempt.duration_seconds,
+                ExamAttempt.raw_score,
+            ).where(
+                ExamAttempt.user_id == user_id,
+                ExamAttempt.created_at >= start_dt,
+            )
+        )
+    ).all()
+    for created_at, duration_seconds, raw_score in exam_rows:
+        d = _to_utc_date(created_at)
+        if d in minutes_by_day:
+            minutes_by_day[d] += max(1, round(duration_seconds / 60)) if duration_seconds > 0 else 15
+            xp_by_day[d] += max(20, int(raw_score or 0))
+
+    series: list[WeeklyStudyPoint] = []
+    for d in days:
+        label = _WEEKDAY_LABELS_VI[d.weekday()]
+        if d == today_utc:
+            label = f"{label} (Hôm nay)"
+        series.append(
+            WeeklyStudyPoint(
+                day_label=label,
+                minutes_studied=minutes_by_day[d],
+                xp_earned=xp_by_day[d],
+                goal_minutes=goal_min,
+            )
+        )
+    return series
+
+
 async def get_adaptive_analytics_hub(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -843,38 +968,22 @@ async def get_adaptive_analytics_hub(
         1 for m in mistakes if m.priority == "low" or m.mastery_score >= 0.8
     )
 
-    total_xp = profile.total_xp if profile else 1250
-    streak = profile.current_streak_days if profile else 7
-    longest_streak = profile.longest_streak_days if profile else 14
-    goal_min = profile.daily_goal_minutes if profile else 30
-    today_min = profile.today_studied_minutes if profile else 25
+    total_xp = profile.total_xp if profile else 0
+    streak = profile.current_streak_days if profile else 0
+    longest_streak = profile.longest_streak_days if profile else 0
+    goal_min = profile.daily_goal_minutes if profile else 20
+    today_min = profile.today_studied_minutes if profile else 0
 
-    weekly_series = [
-        WeeklyStudyPoint(
-            day_label="T2", minutes_studied=28, xp_earned=140, goal_minutes=goal_min
-        ),
-        WeeklyStudyPoint(
-            day_label="T3", minutes_studied=35, xp_earned=190, goal_minutes=goal_min
-        ),
-        WeeklyStudyPoint(
-            day_label="T4", minutes_studied=22, xp_earned=110, goal_minutes=goal_min
-        ),
-        WeeklyStudyPoint(
-            day_label="T5", minutes_studied=40, xp_earned=230, goal_minutes=goal_min
-        ),
-        WeeklyStudyPoint(
-            day_label="T6", minutes_studied=32, xp_earned=175, goal_minutes=goal_min
-        ),
-        WeeklyStudyPoint(
-            day_label="T7", minutes_studied=45, xp_earned=260, goal_minutes=goal_min
-        ),
-        WeeklyStudyPoint(
-            day_label="CN (Hôm nay)",
-            minutes_studied=today_min,
-            xp_earned=max(120, total_xp % 300),
-            goal_minutes=goal_min,
-        ),
-    ]
+    weekly_series = await _compute_weekly_study_series(db, user_id, goal_min)
+
+    completed_voice_count = (
+        await db.execute(
+            select(func.count(AIConversation.id)).where(
+                AIConversation.user_id == user_id,
+                AIConversation.status == "completed",
+            )
+        )
+    ).scalar() or 0
 
     badges = [
         GamificationBadgeItem(
@@ -890,15 +999,19 @@ async def get_adaptive_analytics_hub(
             title_vi="Bậc Thầy Hội Thoại Thực Chiến",
             description_vi="Thực hành giao tiếp giọng nói thời gian thực với AI Voice Tutor.",
             icon_name="mic",
-            unlocked=True,
-            progress_label="Đã mở khóa",
+            unlocked=completed_voice_count >= 1,
+            progress_label=(
+                f"Đã hoàn tất {completed_voice_count} phiên"
+                if completed_voice_count >= 1
+                else "0/1 phiên hoàn tất"
+            ),
         ),
         GamificationBadgeItem(
             badge_id="mistake_crusher",
             title_vi="Kẻ Hủy Diệt Lỗi Sai (Remediation Pro)",
             description_vi="Khắc phục thành công các lỗi sai ưu tiên cao thông qua AI Remediation.",
             icon_name="shield",
-            unlocked=resolved_count >= 1 or total_xp >= 1300,
+            unlocked=resolved_count >= 1,
             progress_label=f"Đã khắc phục {resolved_count} lỗi",
         ),
         GamificationBadgeItem(
@@ -929,12 +1042,13 @@ async def get_adaptive_analytics_hub(
         for m in mistakes
     ]
 
-    current_code = skill.current_level_code if skill else ("B1" if language_code == "en" else "HSK30-B1")
+    raw_code = skill.current_level_code if skill else ("A1" if language_code == "en" else "PINYIN")
+    current_code = {"PINYIN-FOUNDATION": "PINYIN", "HSK30-B1": "HSK3-L1"}.get(raw_code, raw_code)
     cefr_or_hsk3 = (
-        (skill.cefr_estimate or "CEFR A2–B1")
+        (skill.cefr_estimate or "CEFR A1")
         if language_code == "en"
-        else (skill.hsk3_estimate or "HSK 3.0 Band 1–2")
-    ) if skill else ("CEFR A2–B1" if language_code == "en" else "HSK 3.0 Band 1–2")
+        else (skill.hsk3_estimate or "HSK 3.0 Band 1")
+    ) if skill else ("CEFR A1" if language_code == "en" else "HSK 3.0 Band 1")
 
     return AdaptiveAnalyticsHubResponse(
         language_code=language_code,  # type: ignore[arg-type]

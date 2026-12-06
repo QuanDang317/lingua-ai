@@ -11,7 +11,6 @@ import {
   MicOff,
   RefreshCw,
   Search,
-  Sparkles,
   Volume2,
 } from "lucide-react";
 import { useApp } from "@/context/app-context";
@@ -47,7 +46,7 @@ const SAMPLE_SENTENCES = [
   },
 ];
 
-function computeSpeechSimilarity(target: string, spoken: string): number {
+function computeTranscriptMatchPercent(target: string, spoken: string): number {
   const clean = (s: string) =>
     s
       .toLowerCase()
@@ -56,17 +55,24 @@ function computeSpeechSimilarity(target: string, spoken: string): number {
   const a = clean(target);
   const b = clean(spoken);
   if (!a || !b) return 0;
-  if (a === b) return 98;
-  let matches = 0;
+  if (a === b) return 100;
+
+  const remaining = new Map<string, number>();
+  for (const ch of Array.from(b)) {
+    remaining.set(ch, (remaining.get(ch) ?? 0) + 1);
+  }
   const charsA = Array.from(a);
   const charsB = Array.from(b);
+  let matches = 0;
   for (const ch of charsA) {
-    if (charsB.includes(ch)) {
+    const count = remaining.get(ch) ?? 0;
+    if (count > 0) {
       matches += 1;
+      remaining.set(ch, count - 1);
     }
   }
   const ratio = matches / Math.max(charsA.length, charsB.length);
-  return Math.min(96, Math.max(55, Math.round(ratio * 100)));
+  return Math.min(100, Math.max(0, Math.round(ratio * 100)));
 }
 
 export default function DictionaryAndTranslatorPage() {
@@ -188,16 +194,8 @@ export default function DictionaryAndTranslatorPage() {
 
     if (!SpeechRecognitionAPI) {
       setVoiceStatusMessage(
-        "Trình duyệt không hỗ trợ nhận diện giọng nói trực tiếp. Đã điền câu mẫu để bạn dịch thử!"
+        "Trình duyệt hiện tại không hỗ trợ nhận diện giọng nói trực tuyến (Web Speech API / SpeechRecognition). Vui lòng dùng Chrome/Edge bản mới hoặc gõ trực tiếp văn bản vào ô bên trên."
       );
-      const fallbackSample =
-        micInputLang === "zh-CN"
-          ? "请问这个词用中文怎么说？"
-          : micInputLang === "en-US"
-          ? "Could you explain the meaning of this sentence?"
-          : "Làm thế nào để phát âm câu này chuẩn bản xứ?";
-      setInputText(fallbackSample);
-      handleTranslate(fallbackSample);
       return;
     }
 
@@ -231,10 +229,15 @@ export default function DictionaryAndTranslatorPage() {
         }
       };
 
-      recognition.onerror = () => {
+      recognition.onerror = (event: any) => {
         setIsRecordingInput(false);
+        const code = String(event?.error || "");
         setVoiceStatusMessage(
-          "Không thu được âm thanh từ Mic. Bạn có thể kiểm tra quyền Mic hoặc gõ trực tiếp câu cần dịch."
+          code === "not-allowed" || code === "service-not-allowed"
+            ? "Quyền truy cập Microphone bị từ chối. Hãy cấp quyền Micro cho trang web trong trình duyệt hoặc gõ trực tiếp câu cần dịch."
+            : code === "audio-capture"
+              ? "Không tìm thấy thiết bị Microphone đang hoạt động."
+              : "Không thu được âm thanh từ Mic. Bạn có thể kiểm tra quyền Mic hoặc gõ trực tiếp câu cần dịch."
         );
       };
 
@@ -243,8 +246,13 @@ export default function DictionaryAndTranslatorPage() {
       };
 
       recognition.start();
-    } catch {
+    } catch (err) {
       setIsRecordingInput(false);
+      setVoiceStatusMessage(
+        err instanceof Error && err.message
+          ? `Không thể khởi chạy nhận diện giọng nói: ${err.message}`
+          : "Không thể khởi chạy nhận diện giọng nói trên trình duyệt."
+      );
     }
   };
 
@@ -301,25 +309,39 @@ export default function DictionaryAndTranslatorPage() {
       };
 
       recognition.onresult = (event: any) => {
-        const spoken = event?.results?.[0]?.[0]?.transcript || "";
-        const score = computeSpeechSimilarity(practicingTarget.text, spoken);
+        const spoken = String(event?.results?.[0]?.[0]?.transcript || "").trim();
+        if (!spoken) {
+          setPracticeEvaluation({
+            spokenText: "(Không nhận diện được lời nói)",
+            score: 0,
+            feedback:
+              "Trình duyệt không nhận diện được văn bản từ Microphone. Vui lòng nói rõ hơn và thử lại.",
+          });
+          return;
+        }
+        const score = computeTranscriptMatchPercent(practicingTarget.text, spoken);
         setPracticeEvaluation({
-          spokenText: spoken || practicingTarget.text,
+          spokenText: spoken,
           score,
           feedback:
             score >= 85
-              ? "Tuyệt vời! Phát âm và ngữ điệu của bạn rất sát với người bản xứ."
-              : "Khá tốt! Hãy nghe chậm 0.75x và chú ý rõ âm cuối / thanh điệu của các từ khóa.",
+              ? "Văn bản nhận diện (STT) khớp cao với câu mục tiêu. Lưu ý: chỉ đo độ khớp chữ nhận diện, không chấm phát âm âm vị hay thanh điệu."
+              : "Văn bản nhận diện (STT) chưa khớp hoàn toàn với câu mục tiêu. Hãy nghe chậm 0.75x và thử đọc lại (chỉ so khớp chữ nhận diện, không chấm âm học).",
         });
       };
 
-      recognition.onerror = () => {
+      recognition.onerror = (event: any) => {
         setIsRecordingPractice(false);
+        const code = String(event?.error || "");
         setPracticeEvaluation({
           spokenText: "(Không thu được âm thanh)",
           score: 0,
           feedback:
-            "Không thể thu âm hoặc chưa có quyền Microphone — không chấm điểm mô phỏng.",
+            code === "not-allowed" || code === "service-not-allowed"
+              ? "Quyền truy cập Microphone bị từ chối. Hãy cấp quyền Micro trong cài đặt trình duyệt."
+              : code === "audio-capture"
+                ? "Không tìm thấy thiết bị Microphone khả dụng."
+                : "Không thể thu âm hoặc chưa có quyền Microphone — không chấm điểm mô phỏng.",
         });
       };
 
@@ -328,8 +350,16 @@ export default function DictionaryAndTranslatorPage() {
       };
 
       recognition.start();
-    } catch {
+    } catch (err) {
       setIsRecordingPractice(false);
+      setPracticeEvaluation({
+        spokenText: "(Lỗi khởi chạy Micro)",
+        score: 0,
+        feedback:
+          err instanceof Error && err.message
+            ? err.message
+            : "Không thể khởi chạy Web Speech Recognition.",
+      });
     }
   };
 
@@ -380,10 +410,10 @@ export default function DictionaryAndTranslatorPage() {
               Từ Điển Đa Ngữ & Dịch Câu Giọng Nói AI (Trung • Anh • Việt)
             </div>
             <h1 className="mt-1.5 text-xl font-bold text-slate-900 dark:text-white">
-              Tra Từ Điển, Dịch Câu Đa Chiều & Luyện Phát Âm Trực Tiếp
+              Tra Từ Điển, Dịch Câu Đa Chiều & Luyện Đọc Theo Mẫu
             </h1>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
-              Nhập hoặc bấm Mic nói bất kỳ từ / câu Tiếng Trung, Tiếng Anh hay Tiếng Việt chưa biết để dịch tức thì, nghe phát âm bản xứ và bóc tách từng từ vựng.
+              Nhập hoặc bấm Mic nói bất kỳ từ / câu Tiếng Trung, Tiếng Anh hay Tiếng Việt để dịch tức thì, nghe TTS trình duyệt và so khớp văn bản nhận diện.
             </p>
           </div>
 
@@ -471,7 +501,7 @@ export default function DictionaryAndTranslatorPage() {
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-4 w-4" />
+                    <BookOpen className="h-4 w-4" />
                     Dịch & Phân Tích Ngay
                   </>
                 )}
@@ -529,12 +559,12 @@ export default function DictionaryAndTranslatorPage() {
             </div>
           </div>
 
-          {/* Interactive Pronunciation & Shadowing Practice Box */}
+          {/* Interactive Shadowing & Transcript-Match Box */}
           {practicingTarget && (
             <div className="rounded-xl border-2 border-[#0F766E] bg-[#F0FDF4]/60 dark:bg-teal-950/20 p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-[#0F766E] dark:text-teal-300">
-                  🎙️ Phòng Luyện Nói Lại Câu / Từ (Shadowing)
+                  🎙️ Luyện Đọc Theo Mẫu (Transcript Match — không chấm âm học)
                 </span>
                 <button
                   type="button"
@@ -545,7 +575,12 @@ export default function DictionaryAndTranslatorPage() {
                 </button>
               </div>
 
-              <p className="text-base font-bold text-slate-900 dark:text-white">
+              <p
+                className={cn(
+                  "font-bold text-slate-900 dark:text-white",
+                  practicingTarget.lang === "zh" ? "font-hanzi text-xl" : "text-base"
+                )}
+              >
                 {practicingTarget.text}
               </p>
               {practicingTarget.phonetic && (
@@ -564,7 +599,7 @@ export default function DictionaryAndTranslatorPage() {
                       0.95
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#0F766E]"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#0F766E]"
                 >
                   <Volume2 className="h-3.5 w-3.5 text-[#0F766E]" />
                   Nghe mẫu (1.0x)
@@ -578,7 +613,7 @@ export default function DictionaryAndTranslatorPage() {
                       0.75
                     )
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#0F766E]"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-900 dark:text-white hover:border-[#0F766E]"
                 >
                   <Volume2 className="h-3.5 w-3.5 text-[#0F766E]" />
                   Nghe chậm (0.75x)
@@ -587,7 +622,7 @@ export default function DictionaryAndTranslatorPage() {
                   type="button"
                   onClick={handleRecordPronunciationPractice}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold text-white transition",
+                    "inline-flex items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-bold text-white transition",
                     isRecordingPractice
                       ? "bg-rose-600"
                       : "bg-[#0F766E] hover:bg-[#0D655E]"
@@ -596,18 +631,18 @@ export default function DictionaryAndTranslatorPage() {
                   <Mic className="h-3.5 w-3.5" />
                   {isRecordingPractice
                     ? "Đang thu âm... (Bấm để dừng)"
-                    : "Bấm Mic đọc thử & Chấm điểm"}
+                    : "Bấm Mic đọc thử & So khớp chữ"}
                 </button>
               </div>
 
               {practiceEvaluation && (
-                <div className="mt-2 rounded-lg border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 p-3 space-y-1">
-                  <div className="flex items-center justify-between">
+                <div className="mt-2 rounded-xl border border-teal-200 dark:border-teal-800 bg-white dark:bg-slate-900 p-3 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                      Câu bạn đã nói: &ldquo;{practiceEvaluation.spokenText}&rdquo;
+                      Văn bản STT nhận diện: &ldquo;{practiceEvaluation.spokenText}&rdquo;
                     </span>
                     <span className="rounded-md bg-[#CCFBF1] dark:bg-teal-950 px-2 py-0.5 text-xs font-bold text-[#0F766E] dark:text-teal-300">
-                      Độ chuẩn: {practiceEvaluation.score}%
+                      Độ khớp văn bản nhận diện (Transcript Match — không chấm phát âm âm học): {practiceEvaluation.score}%
                     </span>
                   </div>
                   <p className="text-xs text-slate-600 dark:text-slate-400">
@@ -992,7 +1027,7 @@ export default function DictionaryAndTranslatorPage() {
               }}
               className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-[#0D655E]"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <BookOpen className="h-3.5 w-3.5" />
               Dịch & Phát âm &ldquo;{dictQuery}&rdquo; trên khung Dịch AI
             </button>
           </div>

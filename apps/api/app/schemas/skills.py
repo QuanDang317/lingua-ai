@@ -2,7 +2,56 @@ from datetime import datetime
 from typing import Any, Literal
 import uuid
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+
+
+class GenerationMeta(BaseModel):
+    provider: str = "gemini"
+    model_name: str
+    model: str | None = None
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    latency_ms: float = 0.0
+    cached: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _sync_model_aliases_before(cls, data: Any) -> Any:
+        if isinstance(data, dict) and not data.get("model_name") and data.get("model"):
+            return {**data, "model_name": data["model"]}
+        return data
+
+    @model_validator(mode="after")
+    def _sync_model_aliases_after(self) -> "GenerationMeta":
+        if not self.model:
+            self.model = self.model_name
+        return self
+
+
+class GenerateListeningTrackRequest(BaseModel):
+    language_code: Literal["en", "zh"] = "en"
+    topic: str | None = None
+    level_code: str | None = None
+    exclude_ids: list[str] = Field(default_factory=list)
+    force_new: bool = False
+
+
+class GenerateReadingPassageRequest(BaseModel):
+    language_code: Literal["en", "zh"] = "en"
+    topic: str | None = None
+    level_code: str | None = None
+    exclude_ids: list[str] = Field(default_factory=list)
+    force_new: bool = False
+
+
+class GenerateWritingPromptRequest(BaseModel):
+    language_code: Literal["en", "zh"] = "en"
+    task_type: str | None = None
+    topic: str | None = None
+    level_code: str | None = None
+    exclude_ids: list[str] = Field(default_factory=list)
+    force_new: bool = False
 
 
 # ==============================================================================
@@ -55,6 +104,7 @@ class ListeningTrackItem(BaseModel):
     dictation_blanks: list[ListeningDictationBlank]
     quiz_questions: list[ListeningQuizQuestion]
     key_vocabulary: list[dict[str, Any]]
+    generation_meta: GenerationMeta | None = None
 
 
 class SubmitListeningExerciseRequest(BaseModel):
@@ -121,6 +171,7 @@ class ReadingPassageItem(BaseModel):
     segmented_tokens: list[list[SegmentedWordToken]]
     translations_vi: list[str]
     questions: list[ReadingComprehensionQuestion]
+    generation_meta: GenerationMeta | None = None
 
 
 class SubmitReadingQuizRequest(BaseModel):
@@ -184,9 +235,11 @@ class WritingTaskPrompt(BaseModel):
     instructions_vi: str
     prompt_text: str
     min_words_or_chars: int
+    max_words_or_chars: int | None = None
     rubric_criteria: list[str]
     sample_outline: list[str]
     sample_student_draft: str
+    generation_meta: GenerationMeta | None = None
 
 
 class SubmitWritingEvaluationRequest(BaseModel):
@@ -216,6 +269,7 @@ class SubmitWritingEvaluationResponse(BaseModel):
     upgraded_translation_vi: str
     recorded_mistake_tags: list[str]
     xp_awarded: int
+    generation_meta: GenerationMeta | None = None
 
 
 class EvaluateHanziStrokeRequest(BaseModel):

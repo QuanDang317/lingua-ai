@@ -9,6 +9,7 @@ from app.models.curriculum import (
     ProficiencyLevel,
 )
 from app.models.exam import ExamAttempt, ExamModule, MockTest
+from app.models.generated_exercise import GeneratedExercise
 from app.models.progress import (
     ExerciseAttempt,
     LearningMistake,
@@ -46,4 +47,5 @@ __all__ = [
     "ExamModule",
     "MockTest",
     "ExamAttempt",
+    "GeneratedExercise",
 ]

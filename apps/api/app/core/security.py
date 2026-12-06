@@ -5,9 +5,11 @@ from typing import Any
 import uuid
 
 import bcrypt
+from fastapi import HTTPException, status
 import jwt
 
 from app.core.config import settings
+from app.core.redis import cache_store
 
 
 def hash_password(password: str) -> str:
@@ -147,3 +149,64 @@ class SlidingWindowRateLimiter:
 
 
 login_rate_limiter = SlidingWindowRateLimiter()
+
+_RATE_LIMIT_MAX_KEYS = 10_000
+_rate_limit_buckets: OrderedDict[str, deque[float]] = OrderedDict()
+
+
+async def check_rate_limit(
+    key: str,
+    max_requests: int,
+    window_seconds: int,
+) -> int | None:
+    """Check and record a rate-limit hit using Redis INCR/EXPIRE when connected, or bounded in-memory sliding window."""
+    redis_count = await cache_store.incr_window(f"rl:{key}", window_seconds)
+    if redis_count is not None:
+        if redis_count > max_requests:
+            return max(1, window_seconds)
+        return None
+
+    now = time.monotonic()
+    cutoff = now - window_seconds
+    bucket = _rate_limit_buckets.get(key)
+    if bucket is not None:
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if not bucket:
+            _rate_limit_buckets.pop(key, None)
+            bucket = None
+        else:
+            _rate_limit_buckets.move_to_end(key)
+
+    if bucket is not None and len(bucket) >= max_requests:
+        return max(1, int(window_seconds - (now - bucket[0])))
+
+    if bucket is None:
+        while len(_rate_limit_buckets) >= _RATE_LIMIT_MAX_KEYS:
+            _rate_limit_buckets.popitem(last=False)
+        bucket = deque()
+        _rate_limit_buckets[key] = bucket
+    bucket.append(now)
+    return None
+
+
+async def enforce_rate_limit(
+    key: str,
+    max_requests: int,
+    window_seconds: int,
+    detail: str = "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
+) -> None:
+    """Raise HTTP 429 with Retry-After when the caller exceeds the configured rate limit."""
+    retry_after = await check_rate_limit(key, max_requests, window_seconds)
+    if retry_after is not None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=detail,
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def reset_rate_limiters() -> None:
+    """Reset both login and general in-memory rate-limit buckets (for isolated test runs)."""
+    login_rate_limiter.reset()
+    _rate_limit_buckets.clear()

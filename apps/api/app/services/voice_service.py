@@ -1,4 +1,8 @@
+import asyncio
+import contextlib
 from datetime import datetime, timezone
+import re
+import time
 from typing import Any
 import uuid
 
@@ -16,16 +20,23 @@ from app.models.voice import AIConversation, ConversationMessage
 from app.schemas.voice import (
     ConversationMessageSchema,
     CueCardPrompt,
+    GrammarCorrectionLayer,
+    GrammarIssueItem,
     PostSessionDiagnosticReportSchema,
     ProcessVoiceTurnRequest,
     ProcessVoiceTurnResponse,
+    PronunciationAssessmentLayer,
+    SampleUtteranceOption,
     SaveVoiceVocabToFSRSRequest,
     SaveVoiceVocabToFSRSResponse,
-    SampleUtteranceOption,
+    SemanticFeedbackLayer,
     StartVoiceSessionRequest,
+    StructuredVoiceFeedback,
     SuggestedVocabCard,
+    TranscriptionLayer,
     VoiceScenarioPreset,
     VoiceSessionDetailResponse,
+    VoiceTurnTelemetry,
 )
 
 VOICE_SCENARIO_PRESETS: list[VoiceScenarioPreset] = [
@@ -53,7 +64,7 @@ VOICE_SCENARIO_PRESETS: list[VoiceScenarioPreset] = [
                 "你在哪儿学习？跟谁一起练习口语？(Bạn học ở đâu? Luyện khẩu ngữ cùng ai?)",
                 "你觉得声调和汉字笔画难不难？(Bạn thấy thanh điệu và nét chữ Hán có khó không?)",
             ],
-            exam_note_vi="Lưu ý: Điểm đánh giá HSKK từ AI giúp bạn rèn phản xạ, thanh điệu (Tone 1–4) và biến điệu (Tone Sandhi) sát cấu trúc đề thi.",
+            exam_note_vi="Lưu ý: Chế độ HSKK dùng Browser SpeechRecognition → Gemini API để rèn phản xạ, sửa lỗi ngữ pháp & diễn đạt (chấm điểm phát âm âm học/thanh điệu hiện ở trạng thái UNSUPPORTED).",
         ),
         sample_utterances=[
             SampleUtteranceOption(
@@ -70,7 +81,7 @@ VOICE_SCENARIO_PRESETS: list[VoiceScenarioPreset] = [
             ),
             SampleUtteranceOption(
                 label_vi="⚠️ Nói sai lượng từ sách (Dùng 个 thay vì 本)",
-                spoken_text="我有Re两个汉语书，我正在准备考试。",
+                spoken_text="我有两个汉语书，我正在准备考试。",
                 phonetic_hint="Wǒ yǒu liǎng gè Hànyǔ shū, wǒ zhèngzài zhǔnbèi kǎoshì.",
                 simulated_audio_note="Lỗi dùng lượng từ '个 (gè)' cho sách '书 (shū)'.",
             ),
@@ -211,10 +222,29 @@ VOICE_SCENARIO_PRESETS: list[VoiceScenarioPreset] = [
 ]
 
 
-def list_voice_scenarios(language_code: str | None = None) -> list[VoiceScenarioPreset]:
-    if language_code:
-        return [s for s in VOICE_SCENARIO_PRESETS if s.language_code == language_code]
-    return VOICE_SCENARIO_PRESETS
+async def list_voice_scenarios(
+    language_code: str | None = None,
+    db: AsyncSession | None = None,
+    user_id: uuid.UUID | None = None,
+) -> list[VoiceScenarioPreset]:
+    generated: list[VoiceScenarioPreset] = []
+    if db is not None and user_id is not None:
+        from app.services.exercise_generator_service import list_persisted_exercises
+
+        langs = [language_code] if language_code in {"en", "zh"} else ["en", "zh"]
+        for lang in langs:
+            for row in await list_persisted_exercises(db, user_id, "speaking", lang):
+                try:
+                    generated.append(VoiceScenarioPreset.model_validate(row.payload_json))
+                except Exception:
+                    continue
+
+    static = (
+        [s for s in VOICE_SCENARIO_PRESETS if s.language_code == language_code]
+        if language_code
+        else VOICE_SCENARIO_PRESETS
+    )
+    return [*generated, *static]
 
 
 def _find_preset(language_code: str, mode: str, scenario_id: str | None) -> VoiceScenarioPreset:
@@ -231,21 +261,41 @@ def _find_preset(language_code: str, mode: str, scenario_id: str | None) -> Voic
     return VOICE_SCENARIO_PRESETS[0]
 
 
+async def _resolve_preset(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    language_code: str,
+    mode: str,
+    scenario_id: str | None,
+) -> VoiceScenarioPreset:
+    if scenario_id:
+        for p in VOICE_SCENARIO_PRESETS:
+            if p.scenario_id == scenario_id:
+                return p
+        from app.services.exercise_generator_service import get_persisted_exercise_by_id
+
+        persisted = await get_persisted_exercise_by_id(db, user_id, "speaking", scenario_id)
+        if persisted:
+            return VoiceScenarioPreset.model_validate(persisted.payload_json)
+    return _find_preset(language_code, mode, None)
+
+
 async def start_voice_session(
     db: AsyncSession,
     user_id: uuid.UUID,
     payload: StartVoiceSessionRequest,
 ) -> VoiceSessionDetailResponse:
     """Create a new AI Voice Tutor session with Active Mistake Memory Injection."""
-    preset = _find_preset(payload.language_code, payload.mode, payload.scenario_id)
+    preset = await _resolve_preset(db, user_id, payload.language_code, payload.mode, payload.scenario_id)
 
-    # 1. Active Memory Injection: Fetch top high-priority mistakes from learning_mistakes
+    # 1. Active Memory Injection: Fetch top high-priority unresolved mistakes from learning_mistakes
     mistakes_rows = (
         await db.execute(
             select(LearningMistake)
             .where(
                 LearningMistake.user_id == user_id,
                 LearningMistake.language_code == payload.language_code,
+                LearningMistake.mastery_score < 0.8,
             )
             .order_by(LearningMistake.frequency.desc(), LearningMistake.last_occurred_at.desc())
             .limit(5)
@@ -285,6 +335,7 @@ async def start_voice_session(
         post_session_report_json={
             "active_memory_prompt": active_memory_prompt,
             "scenario_id": preset.scenario_id,
+            "target_vocabulary": preset.target_vocabulary,
         },
     )
     db.add(conv)
@@ -396,8 +447,11 @@ async def process_voice_turn(
     user_id: uuid.UUID,
     conversation_id: uuid.UUID,
     payload: ProcessVoiceTurnRequest,
+    cancel_event: asyncio.Event | None = None,
 ) -> ProcessVoiceTurnResponse:
-    """Execute Dual-Path Processing for a spoken turn: Path A (Sync Reply) + Path B (Acoustic/Grammar Diagnostic & Mistake Ledger)."""
+    """Execute Dual-Path Processing for a spoken turn: Path A (Gemini Reply + 4-Layer Feedback) + Path B (Text Heuristic & Mistake Ledger)."""
+    turn_start = time.perf_counter()
+
     conv = (
         await db.execute(
             select(AIConversation).where(
@@ -412,26 +466,166 @@ async def process_voice_turn(
             detail="Không tìm thấy phiên hội thoại.",
         )
 
-    # Path B: Acoustic Phoneme/Tone & Grammar Diagnostic
+    conv_id = conv.id
+    conv_lang = conv.language_code
+    conv_mode = conv.mode
+    conv_title = conv.scenario_title
+    conv_level = conv.target_level
+
+    # Path B: Deterministic Text-Heuristic & Grammar Diagnostic
     pron_diag, gram_diag = await dual_path_voice_engine.analyze_turn_dual_path(
-        language_code=conv.language_code,
+        language_code=conv_lang,
         user_text=payload.spoken_text,
         audio_duration_ms=payload.audio_duration_ms,
     )
 
-    # Path A: Synchronous Tutor Reply with Implicit Recasting
-    tutor_reply = await dual_path_voice_engine.generate_synchronous_tutor_reply(
-        language_code=conv.language_code,
-        mode=conv.mode,
-        scenario_title=conv.scenario_title,
-        target_level=conv.target_level,
+    # Active Memory Injection: query user's real top 3 unresolved LearningMistake records
+    unresolved_mistakes = (
+        await db.execute(
+            select(LearningMistake)
+            .where(
+                LearningMistake.user_id == user_id,
+                LearningMistake.language_code == conv_lang,
+                LearningMistake.mastery_score < 0.8,
+            )
+            .order_by(LearningMistake.frequency.desc(), LearningMistake.last_occurred_at.desc())
+            .limit(3)
+        )
+    ).scalars().all()
+    injected_mistakes = [
+        {
+            "mistake_type": m.mistake_type,
+            "category_tag": m.category_tag,
+            "incorrect_input": m.incorrect_input,
+            "correct_suggestion": m.correct_suggestion,
+            "frequency": m.frequency,
+            "mastery_score": m.mastery_score,
+        }
+        for m in unresolved_mistakes
+    ]
+
+    # Recent conversation history for coherent multi-turn Gemini dialogue
+    recent_rows = (
+        await db.execute(
+            select(ConversationMessage)
+            .where(ConversationMessage.conversation_id == conv_id)
+            .order_by(ConversationMessage.created_at.desc())
+            .limit(6)
+        )
+    ).scalars().all()
+    conversation_history = [
+        {"role": m.role, "text": m.transcript_text}
+        for m in reversed(recent_rows)
+    ]
+
+    # Release DB connection before external Gemini HTTP call so barge-in cancellation
+    # only cancels the HTTP request and never invalidates a DB pool connection.
+    await db.rollback()
+    if cancel_event is not None and cancel_event.is_set():
+        raise asyncio.CancelledError()
+
+    # Path A: Synchronous Gemini Tutor Reply + Grammar Correction + Semantic Feedback + Telemetry
+    llm_coro = dual_path_voice_engine.generate_synchronous_tutor_reply(
+        language_code=conv_lang,
+        mode=conv_mode,
+        scenario_title=conv_title,
+        target_level=conv_level,
         user_text=payload.spoken_text,
-        injected_mistakes=[],
+        injected_mistakes=injected_mistakes,
         grammar_diag=gram_diag,
+        user_id=user_id,
+        conversation_history=conversation_history,
+    )
+    if cancel_event is not None:
+        llm_task = asyncio.create_task(llm_coro)
+        cancel_wait = asyncio.create_task(cancel_event.wait())
+        done, pending = await asyncio.wait(
+            {llm_task, cancel_wait},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for p in pending:
+            p.cancel()
+        if cancel_wait in done and not llm_task.done():
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await llm_task
+            raise asyncio.CancelledError()
+        tutor_reply = await llm_task
+        if cancel_event.is_set():
+            raise asyncio.CancelledError()
+    else:
+        tutor_reply = await llm_coro
+
+    gc_raw = tutor_reply.get("grammar_correction") or {}
+    issues_objs = [
+        GrammarIssueItem(
+            original=str(it.get("original", "")),
+            corrected=str(it.get("corrected", "")),
+            category_tag=it.get("category_tag"),
+            rule_vi=str(it.get("rule_vi", "")),
+        )
+        for it in (gc_raw.get("issues") or [])
+        if isinstance(it, dict)
+    ]
+    grammar_correction_layer = GrammarCorrectionLayer(
+        has_errors=bool(gc_raw.get("has_errors", False)),
+        corrected_text=str(gc_raw.get("corrected_text") or payload.spoken_text),
+        issues=issues_objs,
+        explanation_vi=str(gc_raw.get("explanation_vi") or ""),
     )
 
+    sf_raw = tutor_reply.get("semantic_feedback") or {}
+    semantic_feedback_layer = SemanticFeedbackLayer(
+        relevance_note=str(sf_raw.get("relevance_note") or ""),
+        natural_alternatives=[
+            str(a) for a in (sf_raw.get("natural_alternatives") or []) if str(a).strip()
+        ],
+        coaching_tip_vi=str(sf_raw.get("coaching_tip_vi") or ""),
+    )
+
+    # Enrich Path B grammar_diag if Gemini detected an error when Path B rule-check missed it
+    if not gram_diag.has_mistake and grammar_correction_layer.has_errors:
+        first_tag = next((it.category_tag for it in issues_objs if it.category_tag), None)
+        gram_diag.has_mistake = True
+        gram_diag.mistake_type = gram_diag.mistake_type or "grammar"
+        gram_diag.category_tag = first_tag or "gemini_grammar_check"
+        gram_diag.recast_or_corrected_text = grammar_correction_layer.corrected_text
+        gram_diag.explanation_vi = grammar_correction_layer.explanation_vi or gram_diag.explanation_vi
+    if semantic_feedback_layer.natural_alternatives:
+        gram_diag.upgraded_native_expression = semantic_feedback_layer.natural_alternatives[0]
+
+    structured_feedback = StructuredVoiceFeedback(
+        transcription=TranscriptionLayer(
+            text=payload.spoken_text,
+            language_code=conv_lang,  # type: ignore[arg-type]
+            audio_duration_ms=payload.audio_duration_ms,
+            source="browser_web_speech_api",
+        ),
+        grammar_correction=grammar_correction_layer,
+        semantic_feedback=semantic_feedback_layer,
+        pronunciation_assessment=PronunciationAssessmentLayer(),
+    )
+
+    telemetry_raw = tutor_reply.get("telemetry") or {}
+    total_server_ms = round((time.perf_counter() - turn_start) * 1000.0, 2)
+    turn_telemetry = VoiceTurnTelemetry(
+        llm_latency_ms=float(telemetry_raw.get("llm_latency_ms") or 0.0),
+        total_server_ms=total_server_ms,
+        prompt_tokens=int(telemetry_raw.get("prompt_tokens") or 0),
+        completion_tokens=int(telemetry_raw.get("completion_tokens") or 0),
+        total_tokens=int(telemetry_raw.get("total_tokens") or 0),
+        provider=str(telemetry_raw.get("provider") or "gemini"),
+        model=str(telemetry_raw.get("model") or ""),
+    )
+
+    conv = await db.get(AIConversation, conv_id)
+    if not conv:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Không tìm thấy phiên hội thoại.",
+        )
+
     user_msg = ConversationMessage(
-        conversation_id=conv.id,
+        conversation_id=conv_id,
         role="user",
         transcript_text=payload.spoken_text,
         phonetic_annotation=pron_diag.tokens[0].observed_phonetic if pron_diag.tokens else "",
@@ -441,14 +635,17 @@ async def process_voice_turn(
         grammar_feedback_json=gram_diag.model_dump(mode="json"),
     )
     assistant_msg = ConversationMessage(
-        conversation_id=conv.id,
+        conversation_id=conv_id,
         role="assistant",
-        transcript_text=tutor_reply["transcript_text"],
-        phonetic_annotation=tutor_reply.get("phonetic_annotation", ""),
-        translation_vi=tutor_reply.get("translation_vi"),
+        transcript_text=tutor_reply["ai_reply_text"],
+        phonetic_annotation=tutor_reply.get("ai_reply_pinyin_or_ipa", ""),
+        translation_vi=tutor_reply.get("ai_reply_translation_vi"),
         audio_duration_ms=3600,
-        pronunciation_assessment_json={},
-        grammar_feedback_json={},
+        pronunciation_assessment_json=structured_feedback.pronunciation_assessment.model_dump(mode="json"),
+        grammar_feedback_json={
+            "structured_feedback": structured_feedback.model_dump(mode="json"),
+            "turn_telemetry": turn_telemetry.model_dump(mode="json"),
+        },
     )
     db.add_all([user_msg, assistant_msg])
 
@@ -462,7 +659,7 @@ async def process_voice_turn(
             await db.execute(
                 select(LearningMistake).where(
                     LearningMistake.user_id == user_id,
-                    LearningMistake.language_code == conv.language_code,
+                    LearningMistake.language_code == conv_lang,
                     LearningMistake.category_tag == gram_diag.category_tag,
                 )
             )
@@ -481,7 +678,7 @@ async def process_voice_turn(
             db.add(
                 LearningMistake(
                     user_id=user_id,
-                    language_code=conv.language_code,
+                    language_code=conv_lang,
                     mistake_type=gram_diag.mistake_type or "grammar",
                     category_tag=gram_diag.category_tag,
                     incorrect_input=gram_diag.original_text,
@@ -507,7 +704,7 @@ async def process_voice_turn(
         await db.execute(
             select(SkillAssessment).where(
                 SkillAssessment.user_id == user_id,
-                SkillAssessment.language_code == conv.language_code,
+                SkillAssessment.language_code == conv_lang,
             )
         )
     ).scalar_one_or_none()
@@ -539,14 +736,169 @@ async def process_voice_turn(
             phonetic_annotation=assistant_msg.phonetic_annotation,
             translation_vi=assistant_msg.translation_vi,
             audio_duration_ms=assistant_msg.audio_duration_ms,
-            pronunciation_assessment={},
-            grammar_feedback={},
+            pronunciation_assessment=assistant_msg.pronunciation_assessment_json or {},
+            grammar_feedback=assistant_msg.grammar_feedback_json or {},
             created_at=assistant_msg.created_at,
         ),
         pronunciation_diagnostic=pron_diag,
         grammar_diagnostic=gram_diag,
         recorded_mistake_tag=recorded_tag,
+        structured_feedback=structured_feedback,
+        turn_telemetry=turn_telemetry,
     )
+
+
+_EN_STOPWORDS = {
+    "about", "after", "again", "always", "because", "before", "could", "during",
+    "every", "everyone", "first", "found", "great", "hello", "might", "other",
+    "please", "really", "should", "since", "something", "still", "thank", "thanks",
+    "their", "there", "these", "thing", "think", "those", "today", "tomorrow",
+    "usually", "where", "which", "while", "would", "yesterday", "yours",
+}
+
+
+async def _extract_session_vocabulary(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    conv: AIConversation,
+    user_msgs: list[ConversationMessage],
+    assistant_msgs: list[ConversationMessage],
+    grammar_corrections: list[dict[str, Any]],
+    semantic_alternatives: list[str],
+) -> list[SuggestedVocabCard]:
+    """Extract real suggested vocabulary from scenario target_vocabulary and actual conversation terms."""
+    if not user_msgs:
+        return []
+
+    cards: list[SuggestedVocabCard] = []
+    seen_terms: set[str] = set()
+    level_tag = conv.target_level[:20] if conv.target_level else ("HSK3" if conv.language_code == "zh" else "B1")
+    rep_meta = conv.post_session_report_json or {}
+
+    def _add_card(card: SuggestedVocabCard) -> None:
+        key = card.term.strip().lower()
+        if not key or key in seen_terms:
+            return
+        seen_terms.add(key)
+        cards.append(card)
+
+    # 1. Draw from scenario's target_vocabulary (persisted in session meta or preset)
+    target_vocab = rep_meta.get("target_vocabulary")
+    if not target_vocab:
+        preset = await _resolve_preset(
+            db, user_id, conv.language_code, conv.mode, rep_meta.get("scenario_id")
+        )
+        target_vocab = preset.target_vocabulary
+
+    if isinstance(target_vocab, list):
+        for raw in target_vocab:
+            if not isinstance(raw, dict):
+                continue
+            term = str(raw.get("term") or "").strip()
+            if not term:
+                continue
+            _add_card(
+                SuggestedVocabCard(
+                    term=term,
+                    phonetic=str(raw.get("phonetic") or ""),
+                    sino_vietnamese=raw.get("sino_vietnamese"),
+                    part_of_speech=str(raw.get("part_of_speech") or "phrase"),
+                    meaning_vi=str(raw.get("meaning_vi") or f"Từ vựng mục tiêu trong chủ đề {conv.scenario_title}"),
+                    meaning_en=str(raw.get("meaning_en") or term),
+                    example_target=str(raw.get("example_target") or (assistant_msgs[-1].transcript_text if assistant_msgs else term)),
+                    example_vi=str(raw.get("example_vi") or (assistant_msgs[-1].translation_vi if assistant_msgs and assistant_msgs[-1].translation_vi else str(raw.get("meaning_vi") or term))),
+                    level_tag=str(raw.get("level_tag") or level_tag),
+                )
+            )
+
+    # 2. Match existing Vocabulary records from DB that actually appeared in the conversation
+    conversation_sentences: list[tuple[str, str]] = []
+    for m in user_msgs:
+        conversation_sentences.append((m.transcript_text, "Câu nói của học viên trong phiên luyện nói."))
+    for m in assistant_msgs:
+        conversation_sentences.append((m.transcript_text, m.translation_vi or "Phản hồi từ AI Voice Tutor."))
+    for gc in grammar_corrections:
+        if gc.get("recast_or_corrected_text"):
+            conversation_sentences.append((str(gc["recast_or_corrected_text"]), str(gc.get("explanation_vi") or "")))
+        if gc.get("upgraded_native_expression"):
+            conversation_sentences.append((str(gc["upgraded_native_expression"]), str(gc.get("explanation_vi") or "")))
+    for alt in semantic_alternatives:
+        conversation_sentences.append((alt, "Cách diễn đạt tự nhiên gợi ý cho lượt nói của bạn."))
+
+    corpus_text = "\n".join(sent for sent, _ in conversation_sentences)
+    vocab_rows = (
+        await db.execute(
+            select(Vocabulary).where(Vocabulary.language_code == conv.language_code).limit(150)
+        )
+    ).scalars().all()
+    for v in vocab_rows:
+        if len(cards) >= 6:
+            break
+        term = (v.term or "").strip()
+        if not term:
+            continue
+        matched = (
+            term in corpus_text
+            if conv.language_code == "zh"
+            else bool(re.search(rf"\b{re.escape(term)}\b", corpus_text, re.IGNORECASE))
+        )
+        if matched:
+            _add_card(
+                SuggestedVocabCard(
+                    term=term,
+                    phonetic=v.phonetic or "",
+                    sino_vietnamese=v.sino_vietnamese,
+                    part_of_speech=v.part_of_speech or "word",
+                    meaning_vi=v.meaning_vi or term,
+                    meaning_en=v.meaning_en or term,
+                    example_target=v.example_target or corpus_text[:120],
+                    example_vi=v.example_vi or v.meaning_vi or term,
+                    level_tag=v.level_tag or level_tag,
+                )
+            )
+
+    # 3. Extract notable conversation terms directly from semantic_alternatives, corrections, and transcripts
+    if len(cards) < 4:
+        for sent, vi_hint in reversed(conversation_sentences):
+            if len(cards) >= 4:
+                break
+            if conv.language_code == "zh":
+                # Extract 2-to-4-char Hanzi sequences from actual conversation sentences
+                for seg in re.findall(r"[\u4e00-\u9fff]{2,4}", sent):
+                    if len(cards) >= 4:
+                        break
+                    _add_card(
+                        SuggestedVocabCard(
+                            term=seg,
+                            phonetic="",
+                            part_of_speech="phrase",
+                            meaning_vi=f"Cụm từ xuất hiện trong hội thoại: “{seg}”",
+                            meaning_en=seg,
+                            example_target=sent,
+                            example_vi=vi_hint or sent,
+                            level_tag=level_tag,
+                        )
+                    )
+            else:
+                for word in re.findall(r"[A-Za-z][A-Za-z'-]{4,}", sent):
+                    if len(cards) >= 4:
+                        break
+                    if word.lower() in _EN_STOPWORDS:
+                        continue
+                    _add_card(
+                        SuggestedVocabCard(
+                            term=word.lower(),
+                            phonetic="",
+                            part_of_speech="vocabulary",
+                            meaning_vi=f"Từ vựng dùng trong hội thoại: “{word.lower()}”",
+                            meaning_en=word.lower(),
+                            example_target=sent,
+                            example_vi=vi_hint or sent,
+                            level_tag=level_tag,
+                        )
+                    )
+
+    return cards[:6]
 
 
 async def complete_session_and_build_report(
@@ -571,7 +923,9 @@ async def complete_session_and_build_report(
             detail="Không tìm thấy phiên hội thoại.",
         )
 
-    user_msgs = [m for m in conv.messages if m.role == "user"]
+    ordered_msgs = sorted(conv.messages, key=lambda x: x.created_at)
+    user_msgs = [m for m in ordered_msgs if m.role == "user"]
+    assistant_msgs = [m for m in ordered_msgs if m.role == "assistant"]
     total_turns = len(user_msgs)
 
     pron_scores: list[float] = []
@@ -603,6 +957,32 @@ async def complete_session_and_build_report(
         for tok in p_json.get("tokens", []):
             pron_breakdowns.append(tok)
 
+    semantic_alternatives: list[str] = []
+    coaching_tips_vi: list[str] = []
+    latencies: list[float] = []
+    total_prompt_tokens = 0
+    total_completion_tokens = 0
+    total_tokens = 0
+    telemetry_provider = "gemini"
+    telemetry_model = ""
+
+    for am in assistant_msgs:
+        meta = am.grammar_feedback_json or {}
+        sf = (meta.get("structured_feedback") or {}).get("semantic_feedback") or {}
+        for alt in sf.get("natural_alternatives") or []:
+            if isinstance(alt, str) and alt.strip():
+                semantic_alternatives.append(alt.strip())
+        if sf.get("coaching_tip_vi"):
+            coaching_tips_vi.append(str(sf["coaching_tip_vi"]))
+        tel = meta.get("turn_telemetry") or {}
+        if tel:
+            latencies.append(float(tel.get("llm_latency_ms") or 0.0))
+            total_prompt_tokens += int(tel.get("prompt_tokens") or 0)
+            total_completion_tokens += int(tel.get("completion_tokens") or 0)
+            total_tokens += int(tel.get("total_tokens") or 0)
+            telemetry_provider = str(tel.get("provider") or telemetry_provider)
+            telemetry_model = str(tel.get("model") or telemetry_model)
+
     if total_turns == 0:
         avg_pron = 0.0
         avg_wpm = 0
@@ -622,6 +1002,16 @@ async def complete_session_and_build_report(
         lexical_score = min(95.0, round(65.0 + min(unique_units, 30) * 1.0, 1))
         overall_score = round((avg_pron + grammar_score + lexical_score) / 3.0, 1)
 
+    suggested_vocab = await _extract_session_vocabulary(
+        db=db,
+        user_id=user_id,
+        conv=conv,
+        user_msgs=user_msgs,
+        assistant_msgs=assistant_msgs,
+        grammar_corrections=grammar_corrections,
+        semantic_alternatives=semantic_alternatives,
+    )
+
     if conv.language_code == "zh":
         exam_rubric = {
             "system": "HSKK Speaking Text-Heuristic Practice Estimate (Non-Acoustic)",
@@ -630,30 +1020,6 @@ async def complete_session_and_build_report(
             "lexical_appropriateness_hsk3": f"{lexical_score}/100",
             "estimated_hskk_grade": "Text-Heuristic Practice (> 60/100 target)",
         }
-        suggested_vocab = [
-            SuggestedVocabCard(
-                term="地道",
-                phonetic="dì dao",
-                sino_vietnamese="ĐỊA ĐẠO",
-                part_of_speech="adjective",
-                meaning_vi="chuẩn bản xứ, chính gốc (ngôn ngữ, món ăn)",
-                meaning_en="authentic; idiomatic; native-like",
-                example_target="你的汉语说得非常地道！",
-                example_vi="Tiếng Trung của bạn nói rất chuẩn bản xứ!",
-                level_tag="HSK3-L2",
-            ),
-            SuggestedVocabCard(
-                term="流利",
-                phonetic="liú lì",
-                sino_vietnamese="LƯU LỢI",
-                part_of_speech="adjective",
-                meaning_vi="lưu loát, trôi chảy",
-                meaning_en="fluent (in speaking)",
-                example_target="我希望能流利地跟中国人交流。",
-                example_vi="Tôi hy vọng có thể giao tiếp lưu loát với người Trung Quốc.",
-                level_tag="HSK3-L2",
-            ),
-        ]
         coach_summary_vi = (
             f"Bạn đã hoàn thành {total_turns} lượt phản xạ tiếng Trung với tốc độ ước tính {avg_wpm} âm tiết/phút. "
             f"Điểm luyện tập văn bản & quy tắc Pinyin (Text Heuristic) đạt {avg_pron}% (chưa bật chấm âm thanh F0/DSP). "
@@ -673,28 +1039,6 @@ async def complete_session_and_build_report(
             "Grammatical Range and Accuracy": f"Band {round(max(5.0, est_band - (0.5 if mistakes_count else 0.0)), 1)}" if total_turns > 0 else "N/A",
             "Text Pattern Check (Non-Acoustic)": f"{avg_pron}/100",
         }
-        suggested_vocab = [
-            SuggestedVocabCard(
-                term="cross-functional",
-                phonetic="/ˌkrɔːs ˈfʌŋk.ʃən.əl/",
-                part_of_speech="adjective",
-                meaning_vi="liên phòng ban, đa chức năng",
-                meaning_en="involving people from different departments working together",
-                example_target="I collaborate daily with a cross-functional engineering team.",
-                example_vi="Tôi làm việc hàng ngày với một đội ngũ kỹ thuật liên phòng ban.",
-                level_tag="B2",
-            ),
-            SuggestedVocabCard(
-                term="productive",
-                phonetic="/prəˈdʌk.tɪv/",
-                part_of_speech="adjective",
-                meaning_vi="năng suất, hiệu quả cao",
-                meaning_en="achieving a significant amount or result",
-                example_target="We had a highly productive strategy meeting yesterday.",
-                example_vi="Hôm qua chúng tôi đã có một cuộc họp chiến lược rất hiệu quả.",
-                level_tag="B1",
-            ),
-        ]
         coach_summary_vi = (
             f"Bạn đã thực hiện {total_turns} lượt hội thoại tiếng Anh với tốc độ ước tính {avg_wpm} WPM. "
             f"Điểm luyện tập văn bản & mẫu câu (Text Heuristic) đạt {avg_pron}% (chưa bật phân tích âm học DSP). "
@@ -704,6 +1048,34 @@ async def complete_session_and_build_report(
                 else "Ngữ pháp và từ vựng của bạn rất tự nhiên, mạch lạc!"
             )
         )
+
+    session_structured_feedback = {
+        "transcription": {
+            "total_turns": total_turns,
+            "total_audio_duration_ms": sum(m.audio_duration_ms for m in user_msgs),
+            "source": "browser_web_speech_api",
+        },
+        "grammar_correction": {
+            "has_errors": mistakes_count > 0,
+            "total_errors": mistakes_count,
+            "corrections": grammar_corrections,
+        },
+        "semantic_feedback": {
+            "natural_alternatives": list(dict.fromkeys(semantic_alternatives))[:6],
+            "coaching_tips_vi": list(dict.fromkeys(coaching_tips_vi))[:4],
+        },
+        "pronunciation_assessment": PronunciationAssessmentLayer().model_dump(mode="json"),
+    }
+
+    session_telemetry = {
+        "turns_with_telemetry": len(latencies),
+        "avg_llm_latency_ms": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
+        "prompt_tokens": total_prompt_tokens,
+        "completion_tokens": total_completion_tokens,
+        "total_tokens": total_tokens,
+        "provider": telemetry_provider,
+        "model": telemetry_model,
+    }
 
     conv.status = "completed"
     report_obj = PostSessionDiagnosticReportSchema(
@@ -727,6 +1099,8 @@ async def complete_session_and_build_report(
         grammar_and_vocab_corrections=grammar_corrections,
         pronunciation_and_tone_breakdown=pron_breakdowns,
         suggested_vocabulary=suggested_vocab,
+        structured_feedback=session_structured_feedback,
+        turn_telemetry=session_telemetry,
     )
 
     existing_meta = dict(conv.post_session_report_json or {})

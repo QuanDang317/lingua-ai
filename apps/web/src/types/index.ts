@@ -1,5 +1,17 @@
 export type LanguageCode = "en" | "zh";
 
+export interface GenerationMeta {
+  provider: string;
+  model?: string;
+  model_name?: string;
+  cached: boolean;
+  latency_ms: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  total_tokens: number;
+  persisted_id?: string;
+}
+
 export interface UserProfile {
   active_language_code: LanguageCode;
   daily_goal_minutes: number;
@@ -122,8 +134,23 @@ export interface DashboardOverview {
   roadmap_completion_percent: number;
   skill_radar: SkillRadarMetric[];
   weak_skill_tags: string[];
+  weak_skill_focus?: string | null;
+  recommended_actions?: Array<{
+    action_type?: string;
+    target_skill?: string | null;
+    title_vi?: string;
+    description_vi?: string;
+    priority?: string;
+    route?: string;
+    skill?: string;
+    title?: string;
+    reason?: string;
+    href?: string;
+  }>;
   recommended_next_lesson?: RecommendedLessonSummary | null;
   due_vocabulary_count: number;
+  due_vocab_count?: number;
+  vocab_retention_percent?: number;
   due_vocabulary_preview: DueVocabularyItem[];
   high_priority_mistakes: MistakeLedgerItem[];
   recent_voice_feedback?: RecentVoiceSessionFeedback | null;
@@ -311,6 +338,16 @@ export type VoiceModeType =
 
 export type TutorStudioState = "idle" | "listening" | "processing" | "speaking";
 
+export type WsConnectionStatus = "connected" | "reconnecting" | "disconnected";
+
+export interface TurnLatencyMetric {
+  turn_index: number;
+  client_sent_at_ms: number;
+  turn_rtt_ms: number;
+  llm_latency_ms: number | null;
+  first_audio_latency_ms: number | null;
+}
+
 export interface CueCardPrompt {
   topic_title: string;
   prep_time_seconds: number;
@@ -340,6 +377,7 @@ export interface VoiceScenarioPreset {
   opening_line_vi: string;
   cue_card?: CueCardPrompt | null;
   sample_utterances: SampleUtteranceOption[];
+  generation_meta?: GenerationMeta | null;
 }
 
 export interface WordOrSyllableAssessment {
@@ -386,6 +424,7 @@ export interface ConversationMessageItem {
   audio_duration_ms: number;
   pronunciation_assessment: Partial<TurnPronunciationDiagnostic>;
   grammar_feedback: Partial<TurnGrammarAndLexicalDiagnostic>;
+  generation_meta?: GenerationMeta | null;
   created_at: string;
 }
 
@@ -413,6 +452,22 @@ export interface ProcessVoiceTurnResponse {
   pronunciation_diagnostic: TurnPronunciationDiagnostic;
   grammar_diagnostic: TurnGrammarAndLexicalDiagnostic;
   recorded_mistake_tag?: string | null;
+  llm_latency_ms?: number | null;
+  structured_feedback?: {
+    transcription?: unknown;
+    grammar_correction?: unknown;
+    semantic_feedback?: unknown;
+    pronunciation_assessment?: unknown;
+  } | null;
+  turn_telemetry?: {
+    llm_latency_ms?: number;
+    total_server_ms?: number;
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    total_tokens?: number;
+    provider?: string;
+    model?: string;
+  } | null;
 }
 
 export interface SuggestedVocabCard {
@@ -507,6 +562,7 @@ export interface ListeningTrackItem {
   dictation_blanks: ListeningDictationBlank[];
   quiz_questions: ListeningQuizQuestion[];
   key_vocabulary: Array<Record<string, string>>;
+  generation_meta?: GenerationMeta | null;
 }
 
 export interface ListeningDiagnosticItem {
@@ -564,6 +620,7 @@ export interface ReadingPassageItem {
   segmented_tokens: SegmentedWordToken[][];
   translations_vi: string[];
   questions: ReadingComprehensionQuestion[];
+  generation_meta?: GenerationMeta | null;
 }
 
 export interface ReadingQuestionFeedback {
@@ -622,6 +679,7 @@ export interface WritingTaskPrompt {
   rubric_criteria: string[];
   sample_outline: string[];
   sample_student_draft: string;
+  generation_meta?: GenerationMeta | null;
 }
 
 export interface WritingCatalogResponse {
@@ -652,6 +710,7 @@ export interface SubmitWritingEvaluationResponse {
   upgraded_translation_vi: string;
   recorded_mistake_tags: string[];
   xp_awarded: number;
+  generation_meta?: GenerationMeta | null;
 }
 
 export interface EvaluateHanziStrokeResponse {

@@ -86,7 +86,7 @@ async def run_phase2_voice_verification() -> None:
 
                 reply_evt = ws.receive_json()
                 assert reply_evt["type"] == "server.tutor_reply"
-                assert "我今天在学校学习汉语" in reply_evt["assistant_message"]["transcript_text"]
+                assert "今天在学校学习汉语" in reply_evt["assistant_message"]["transcript_text"]
                 print(
                     "[PASS] 6. WebSocket Path A (Synchronous Implicit Recasting):",
                     reply_evt["assistant_message"]["transcript_text"],

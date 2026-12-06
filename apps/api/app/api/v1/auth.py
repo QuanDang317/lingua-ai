@@ -8,7 +8,12 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import ACCESS_COOKIE_NAME, REFRESH_COOKIE_NAME, get_current_user
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.security import create_access_token, create_refresh_token, login_rate_limiter
+from app.core.security import (
+    create_access_token,
+    create_refresh_token,
+    enforce_rate_limit,
+    login_rate_limiter,
+)
 from app.models.user import User
 from app.schemas.auth import (
     LoginRequest,
@@ -56,10 +61,18 @@ def _clear_auth_cookies(response: Response) -> None:
 
 @router.post("/register", response_model=dict[str, Any], status_code=201)
 async def register_endpoint(
+    request: Request,
     payload: RegisterRequest,
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
+    client_ip = request.client.host if request.client else "unknown"
+    await enforce_rate_limit(
+        key=f"register:{client_ip}",
+        max_requests=30,
+        window_seconds=60,
+        detail="Quá nhiều yêu cầu đăng ký từ IP này. Vui lòng thử lại sau.",
+    )
     user, tokens = await register_user(db, payload)
     _set_auth_cookies(response, tokens)
     return {
@@ -136,6 +149,13 @@ async def refresh_endpoint(
     payload: RefreshTokenRequest | None = Body(default=None),
     db: AsyncSession = Depends(get_db),
 ) -> TokenResponse:
+    client_ip = request.client.host if request.client else "unknown"
+    await enforce_rate_limit(
+        key=f"refresh:{client_ip}",
+        max_requests=30,
+        window_seconds=60,
+        detail="Quá nhiều yêu cầu làm mới phiên đăng nhập. Vui lòng thử lại sau.",
+    )
     refresh_tok = (
         payload.refresh_token
         if payload and payload.refresh_token

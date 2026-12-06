@@ -2,20 +2,39 @@
 
 import React from "react";
 import Link from "next/link";
-import { Flame, Mic, Trophy, Settings } from "lucide-react";
+import { Flame, Menu, Mic, Trophy, Settings } from "lucide-react";
 import { useApp } from "@/context/app-context";
 import { cn } from "@/lib/utils";
 
-export function Topbar() {
-  const { user, activeLanguage, switchLanguage, setIsSettingsOpen } = useApp();
+interface TopbarProps {
+  isMobileMenuOpen?: boolean;
+  onToggleMobileMenu?: () => void;
+}
+
+export function Topbar({ isMobileMenuOpen = false, onToggleMobileMenu }: TopbarProps) {
+  const { user, activeLanguage, isLoadingAuth, switchLanguage, setIsSettingsOpen } = useApp();
 
   // Extract clean display name without long parenthetical suffix so it fits nicely at +110% zoom
   const displayName = (user?.full_name || "Learner").replace(/\s*\(.*?\)\s*/g, "").trim() || "Learner";
+  const streakDisplay = isLoadingAuth ? "--" : (user?.profile?.current_streak_days ?? 0);
+  const xpDisplay = isLoadingAuth ? "--" : (user?.profile?.total_xp ?? 0);
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-stone-200/90 dark:border-slate-800/80 bg-[#FAF9F5]/95 dark:bg-slate-950/85 px-4 md:px-6 backdrop-blur-md">
-      {/* Left: Language Segmented Control */}
+      {/* Left: Mobile Menu Button + Language Segmented Control */}
       <div className="flex items-center gap-2 shrink-0">
+        {onToggleMobileMenu && (
+          <button
+            type="button"
+            onClick={onToggleMobileMenu}
+            aria-label={isMobileMenuOpen ? "Đóng menu điều hướng" : "Mở menu điều hướng"}
+            aria-expanded={isMobileMenuOpen}
+            aria-controls="mobile-sidebar-drawer"
+            className="inline-flex md:hidden h-8 w-8 items-center justify-center rounded-md border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-[#0F766E] transition"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+        )}
         <div className="inline-flex items-center rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-100 dark:bg-slate-900 p-0.5">
           <button
             type="button"
@@ -48,12 +67,12 @@ export function Topbar() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="inline-flex items-center gap-1.5 rounded-md border border-amber-300/90 bg-amber-50 dark:border-amber-500/25 dark:bg-amber-500/10 px-2.5 py-1.5 text-xs leading-snug whitespace-nowrap font-semibold text-amber-800 dark:text-amber-300">
           <Flame className="h-3.5 w-3.5 shrink-0 fill-amber-500 text-amber-500" />
-          <span>{user?.profile?.current_streak_days ?? 7} ngày</span>
+          <span>{streakDisplay} ngày</span>
         </div>
 
         <div className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-[#CBD5E1] dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs leading-snug whitespace-nowrap font-semibold text-slate-800 dark:text-slate-200">
           <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-slate-400" />
-          <span>{user?.profile?.total_xp ?? 640} XP</span>
+          <span>{xpDisplay} XP</span>
         </div>
 
         <Link

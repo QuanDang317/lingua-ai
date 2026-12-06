@@ -1,11 +1,11 @@
 import json
 import logging
 from typing import Any
+import uuid
 
-import httpx
-
-from app.core.config import settings
+from app.ai.gemini_client import GeminiValidationError, gemini_client
 from app.schemas.voice import (
+    PronunciationAssessmentLayer,
     TurnGrammarAndLexicalDiagnostic,
     TurnPronunciationDiagnostic,
     WordOrSyllableAssessment,
@@ -16,8 +16,9 @@ logger = logging.getLogger(__name__)
 
 class DualPathVoiceEngine:
     """
-    Implements LinguaAI's Dual-Path Speaking Practice Engine:
-    - Path A (Synchronous): Conversational reply using Implicit Recasting + Active Mistake Memory.
+    Implements LinguaAI's Dual-Path Speaking Practice Engine (Cascaded Gemini Pipeline):
+    - Path A (Gemini LLM): Conversational reply using Implicit Recasting + Active Mistake Memory,
+      plus structured grammar correction and semantic feedback via GeminiClient.
     - Path B (Deterministic Text Heuristic): Grammar, word-order, and target-text pattern practice
       (no server-side acoustic F0/Whisper DSP grading).
     """
@@ -31,111 +32,22 @@ class DualPathVoiceEngine:
         user_text: str,
         injected_mistakes: list[dict[str, Any]],
         grammar_diag: TurnGrammarAndLexicalDiagnostic,
-    ) -> dict[str, str]:
-        """Path A: Generate immediate conversational response with Implicit Recasting."""
-        if settings.LLM_PROVIDER == "gemini" and settings.GEMINI_API_KEY:
-            try:
-                live = await self._call_gemini_tutor(
-                    language_code,
-                    mode,
-                    scenario_title,
-                    target_level,
-                    user_text,
-                    injected_mistakes,
-                )
-                if live:
-                    return live
-            except Exception as exc:
-                logger.warning("Gemini voice reply fallback triggered: %s", exc)
-
-        if language_code == "zh":
-            return self._build_chinese_tutor_reply(mode, user_text, grammar_diag)
-        return self._build_english_tutor_reply(mode, user_text, grammar_diag)
-
-    def _build_chinese_tutor_reply(
-        self,
-        mode: str,
-        user_text: str,
-        grammar_diag: TurnGrammarAndLexicalDiagnostic,
-    ) -> dict[str, str]:
-        # Implicit recasting if the learner made a mistake in Mandarin word order or tone/measure word
-        if grammar_diag.has_mistake:
-            recast = grammar_diag.recast_or_corrected_text
-            if "学习汉语" in user_text or "在" in user_text:
-                return {
-                    "transcript_text": f"太棒了！所以“{recast}”对吧？你觉得汉字的笔画难不难？",
-                    "phonetic_annotation": "Tài bàng le! Suǒyǐ “Wǒ jīntiān zài xuéxiào xuéxí Hànyǔ” duì ba? Nǐ juéde Hànzì de bǐhuà nán bù nán?",
-                    "translation_vi": f"Tuyệt quá! Vậy ý bạn là “{recast}” đúng không? Bạn thấy nét chữ Hán có khó không?",
-                }
-            if "书" in user_text:
-                return {
-                    "transcript_text": f"明白了，你有“{recast}”！你最喜欢哪一本汉语书？",
-                    "phonetic_annotation": "Míngbai le, nǐ yǒu “liǎng běn Hànyǔ shū”! Nǐ zuì xǐhuan nǎ yì běn Hànyǔ shū?",
-                    "translation_vi": f"Mình hiểu rồi, bạn có “{recast}”! Bạn thích quyển sách tiếng Trung nào nhất?",
-                }
-            return {
-                "transcript_text": f"我明白了，“{recast}”。那你平时每天练习多长时间口语呢？",
-                "phonetic_annotation": "Wǒ míngbai le, “Wǒ hěn xǐhuan xuéxí Hànyǔ”. Nà nǐ píngshí měitiān liànxí duō cháng shíjiān kǒuyǔ ne?",
-                "translation_vi": f"Mình hiểu rồi, “{recast}”. Vậy bình thường mỗi ngày bạn luyện nói bao lâu?",
-            }
-
-        if mode == "hskk_speaking":
-            return {
-                "transcript_text": "说得很流利，声调也很清楚！接下来请问：你为什么想学习汉语，你的HSK目标是多少级？",
-                "phonetic_annotation": "Shuō de hěn liúlì, shēngdiào yě hěn qīngchu! Jiēxiàlái qǐngwèn: Nǐ wèishénme xiǎng xuéxí Hànyǔ, nǐ de HSK mùbiāo shì duōshao jí?",
-                "translation_vi": "Bạn nói rất lưu loát, thanh điệu cũng rất rõ! Câu hỏi HSKK tiếp theo: Tại sao bạn muốn học tiếng Trung và mục tiêu HSK của bạn là cấp mấy?",
-            }
-
-        return {
-            "transcript_text": "说得非常地道！我们在日常交流中经常这么用。你今天还想聊聊工作还是旅行的话题？",
-            "phonetic_annotation": "Shuō de fēicháng dìdao! Wǒmen zài rìcháng jiāoliú zhōng jīngcháng zhème yòng. Nǐ jīntiān hái xiǎng liáoliao gōngzuò háishì lǚxíng de huàtí?",
-            "translation_vi": "Bạn diễn đạt rất chuẩn bản xứ! Trong giao tiếp hàng ngày chúng tôi thường dùng như vậy. Hôm nay bạn muốn trò chuyện thêm về công việc hay du lịch?",
-        }
-
-    def _build_english_tutor_reply(
-        self,
-        mode: str,
-        user_text: str,
-        grammar_diag: TurnGrammarAndLexicalDiagnostic,
-    ) -> dict[str, str]:
-        if grammar_diag.has_mistake:
-            recast = grammar_diag.recast_or_corrected_text
-            return {
-                "transcript_text": (
-                    f"I see! So {recast[0].lower() + recast[1:] if len(recast) > 1 else recast} "
-                    "How did that experience help you improve your communication skills?"
-                ),
-                "phonetic_annotation": "/aɪ siː | haʊ dɪd ðæt ɪkˈspɪə.ri.əns help juː ɪmˈpruːv jʊr kəˌmjuː.nɪˈkeɪ.ʃən skɪlz/",
-                "translation_vi": (
-                    f"Mình hiểu rồi! Ý bạn là: \"{recast}\" "
-                    "Trải nghiệm đó đã giúp bạn cải thiện kỹ năng giao tiếp như thế nào?"
-                ),
-            }
-
-        if mode == "ielts_speaking":
-            return {
-                "transcript_text": (
-                    "That's a very well-structured and articulate point! Moving to a deeper IELTS Part 3 perspective: "
-                    "Do you think artificial intelligence will change how people learn foreign languages in the next decade?"
-                ),
-                "phonetic_annotation": "/ðæts ə ˈver.i wel ˈstrʌk.tʃərd ænd ɑːrˈtɪk.jə.lət pɔɪnt | duː juː θɪŋk ˌɑːr.t̬ə.fɪʃ.əl ɪnˈtel.ə.dʒəns wɪl tʃeɪndʒ haʊ ˈpiː.pəl lɜːrn ˈfɔːr.ən ˈlæŋ.ɡwɪ.dʒɪz/",
-                "translation_vi": (
-                    "Quan điểm của bạn có cấu trúc rất mạch lạc! Chuyển sang câu hỏi chiều sâu của IELTS Part 3: "
-                    "Bạn có nghĩ AI sẽ thay đổi cách con người học ngoại ngữ trong thập kỷ tới không?"
-                ),
-            }
-
-        return {
-            "transcript_text": (
-                "That sounds great! Your connected speech and rhythm sounded very natural. "
-                "Could you tell me a bit more about what challenges you face in your daily routine?"
-            ),
-            "phonetic_annotation": "/ðæt saʊndz ɡreɪt | jʊr kəˈnek.tɪd spiːtʃ ænd ˈrɪð.əm ˈsaʊn.dɪd ˈver.i ˈnætʃ.ər.əl/",
-            "translation_vi": (
-                "Nghe tuyệt lắm! Cách nối âm và nhịp điệu của bạn rất tự nhiên. "
-                "Bạn có thể chia sẻ thêm về những thử thách trong lịch trình hàng ngày của mình không?"
-            ),
-        }
+        *,
+        user_id: uuid.UUID | None = None,
+        conversation_history: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        """Path A: Generate genuine Gemini conversational response, grammar correction, and semantic feedback."""
+        return await self._call_gemini_tutor(
+            language_code=language_code,
+            mode=mode,
+            scenario_title=scenario_title,
+            target_level=target_level,
+            user_text=user_text,
+            injected_mistakes=injected_mistakes,
+            grammar_diag=grammar_diag,
+            user_id=user_id,
+            conversation_history=conversation_history or [],
+        )
 
     async def analyze_turn_dual_path(
         self,
@@ -414,27 +326,178 @@ class DualPathVoiceEngine:
         target_level: str,
         user_text: str,
         injected_mistakes: list[dict[str, Any]],
-    ) -> dict[str, str] | None:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
-        prompt = (
-            f"Bạn là Giáo viên bản xứ LinguaAI ({language_code}), chế độ {mode} ({scenario_title}), trình độ {target_level}.\n"
-            f"Các lỗi học viên hay mắc phải cần lưu ý: {injected_mistakes}.\n"
-            f"Học viên vừa nói: '{user_text}'.\n"
-            "Hãy phản hồi ngắn gọn (1-2 câu), tự nhiên, dùng kỹ thuật Implicit Recasting nếu học viên nói sai ngữ pháp, và đặt 1 câu hỏi mở tiếp theo. "
-            "Trả về JSON gồm 3 trường: transcript_text, phonetic_annotation (IPA nếu là en, Pinyin có dấu nếu là zh), translation_vi."
+        grammar_diag: TurnGrammarAndLexicalDiagnostic,
+        *,
+        user_id: uuid.UUID | None = None,
+        conversation_history: list[dict[str, str]] | None = None,
+    ) -> dict[str, Any]:
+        phonetic_type = "Pinyin with tone marks" if language_code == "zh" else "IPA transcription"
+        mistakes_json = json.dumps(injected_mistakes, ensure_ascii=False)
+        history_lines = "\n".join(
+            f"- {item.get('role', 'user')}: {item.get('text', '')}"
+            for item in (conversation_history or [])[-6:]
+            if item.get("text")
         )
-        async with httpx.AsyncClient(timeout=7.0) as client:
-            resp = await client.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json"},
-                },
+
+        recast_instruction = ""
+        if grammar_diag.has_mistake and grammar_diag.recast_or_corrected_text:
+            recast_core = grammar_diag.recast_or_corrected_text.rstrip("。")
+            recast_instruction = (
+                f"\nDETECTED RULE ERROR ({grammar_diag.category_tag}): "
+                f"Learner said '{user_text}'. Corrected target sentence is '{grammar_diag.recast_or_corrected_text}'. "
+                f"You MUST include '{recast_core}' verbatim inside ai_reply_text as an implicit recast, "
+                "and set grammar_correction.has_errors=true."
             )
-            resp.raise_for_status()
-            data = resp.json()
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(text)
+
+        system_instruction = (
+            "You are LinguaAI's native bilingual Voice Tutor (English & Mandarin Chinese) for Vietnamese learners. "
+            "Respond concisely (1-2 natural conversational sentences + 1 open follow-up question) in the target language. "
+            "Use Implicit Recasting when the learner makes mistakes, and gently reinforce any Active Memory weak points. "
+            "NEVER fabricate acoustic, phoneme, F0 pitch, or pronunciation scores. "
+            "Return ONLY a valid JSON object matching the requested schema."
+        )
+
+        prompt = (
+            f"Target Language: {language_code}\n"
+            f"Mode: {mode}\n"
+            f"Scenario: {scenario_title}\n"
+            f"Learner Level: {target_level}\n"
+            f"Active Mistake Memory (unresolved user mistakes to watch/reinforce): {mistakes_json}\n"
+            f"Recent Conversation History:\n{history_lines or '(Opening turn)'}\n"
+            f"{recast_instruction}\n"
+            f"Learner's Current Spoken Transcript (from Browser SpeechRecognition): {json.dumps(user_text, ensure_ascii=False)}\n\n"
+            "Return a single JSON object with EXACTLY these fields:\n"
+            "{\n"
+            '  "ai_reply_text": "1-2 natural sentences + 1 follow-up question in target language",\n'
+            f'  "ai_reply_pinyin_or_ipa": "{phonetic_type} of ai_reply_text",\n'
+            '  "ai_reply_translation_vi": "Natural Vietnamese translation of ai_reply_text",\n'
+            '  "grammar_correction": {\n'
+            '    "has_errors": true or false,\n'
+            '    "corrected_text": "Grammatically correct version of the learner utterance",\n'
+            '    "issues": [{"original": "...", "corrected": "...", "category_tag": "snake_case_tag", "rule_vi": "Short Vietnamese explanation"}],\n'
+            '    "explanation_vi": "Concise Vietnamese grammar feedback for the learner"\n'
+            "  },\n"
+            '  "semantic_feedback": {\n'
+            '    "relevance_note": "Brief note on meaning, register, and scenario relevance",\n'
+            '    "natural_alternatives": ["1-2 more idiomatic native expressions in target language"],\n'
+            '    "coaching_tip_vi": "Actionable Vietnamese speaking tip for next turn"\n'
+            "  }\n"
+            "}"
+        )
+
+        res = await gemini_client.generate_json(
+            prompt=prompt,
+            user_id=user_id,
+            system_instruction=system_instruction,
+            temperature=0.45,
+        )
+        data = res.data
+
+        ai_reply_text = str(
+            data.get("ai_reply_text") or data.get("transcript_text") or ""
+        ).strip()
+        if not ai_reply_text:
+            raise GeminiValidationError("Gemini voice tutor returned empty ai_reply_text.")
+
+        ai_reply_pinyin_or_ipa = str(
+            data.get("ai_reply_pinyin_or_ipa") or data.get("phonetic_annotation") or ""
+        ).strip()
+        ai_reply_translation_vi = str(
+            data.get("ai_reply_translation_vi") or data.get("translation_vi") or ""
+        ).strip()
+
+        raw_gc = data.get("grammar_correction")
+        gc_dict = raw_gc if isinstance(raw_gc, dict) else {}
+        raw_issues = gc_dict.get("issues")
+        issues: list[dict[str, Any]] = []
+        if isinstance(raw_issues, list):
+            for item in raw_issues:
+                if isinstance(item, dict):
+                    issues.append(
+                        {
+                            "original": str(item.get("original", "")),
+                            "corrected": str(item.get("corrected", "")),
+                            "category_tag": item.get("category_tag"),
+                            "rule_vi": str(item.get("rule_vi", "")),
+                        }
+                    )
+
+        has_errors = bool(gc_dict.get("has_errors", False))
+        corrected_text = str(gc_dict.get("corrected_text") or user_text).strip()
+        explanation_vi = str(gc_dict.get("explanation_vi") or "").strip()
+
+        if grammar_diag.has_mistake:
+            has_errors = True
+            if not corrected_text or corrected_text == user_text.strip():
+                corrected_text = grammar_diag.recast_or_corrected_text
+            if not explanation_vi:
+                explanation_vi = grammar_diag.explanation_vi
+            if not issues:
+                issues.append(
+                    {
+                        "original": grammar_diag.original_text,
+                        "corrected": grammar_diag.recast_or_corrected_text,
+                        "category_tag": grammar_diag.category_tag,
+                        "rule_vi": grammar_diag.explanation_vi,
+                    }
+                )
+        elif not explanation_vi:
+            explanation_vi = (
+                "Cấu trúc câu đúng ngữ pháp và tự nhiên."
+                if not has_errors
+                else "Đã phát hiện điểm cần điều chỉnh ngữ pháp trong câu nói."
+            )
+
+        grammar_correction = {
+            "has_errors": has_errors,
+            "corrected_text": corrected_text,
+            "issues": issues,
+            "explanation_vi": explanation_vi,
+        }
+
+        raw_sf = data.get("semantic_feedback")
+        sf_dict = raw_sf if isinstance(raw_sf, dict) else {}
+        raw_alts = sf_dict.get("natural_alternatives")
+        natural_alternatives = (
+            [str(a).strip() for a in raw_alts if str(a).strip()][:3]
+            if isinstance(raw_alts, list)
+            else []
+        )
+        semantic_feedback = {
+            "relevance_note": str(
+                sf_dict.get("relevance_note")
+                or "Learner response addresses the conversation scenario."
+            ).strip(),
+            "natural_alternatives": natural_alternatives,
+            "coaching_tip_vi": str(
+                sf_dict.get("coaching_tip_vi")
+                or "Tiếp tục trả lời mở rộng với ví dụ cụ thể ở lượt tiếp theo."
+            ).strip(),
+        }
+
+        pronunciation_assessment = PronunciationAssessmentLayer().model_dump(mode="json")
+
+        telemetry = {
+            "llm_latency_ms": res.latency_ms,
+            "prompt_tokens": res.prompt_tokens,
+            "completion_tokens": res.completion_tokens,
+            "total_tokens": res.total_tokens,
+            "provider": "gemini",
+            "model": res.model_name,
+        }
+
+        return {
+            "ai_reply_text": ai_reply_text,
+            "ai_reply_pinyin_or_ipa": ai_reply_pinyin_or_ipa,
+            "ai_reply_translation_vi": ai_reply_translation_vi,
+            "transcript_text": ai_reply_text,
+            "phonetic_annotation": ai_reply_pinyin_or_ipa,
+            "translation_vi": ai_reply_translation_vi,
+            "grammar_correction": grammar_correction,
+            "semantic_feedback": semantic_feedback,
+            "pronunciation_assessment": pronunciation_assessment,
+            "telemetry": telemetry,
+        }
 
 
 dual_path_voice_engine = DualPathVoiceEngine()

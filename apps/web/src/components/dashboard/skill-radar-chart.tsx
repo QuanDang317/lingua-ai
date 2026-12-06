@@ -7,23 +7,23 @@ interface SkillRadarChartProps {
   metrics: SkillRadarMetric[];
 }
 
+const EMPTY_AXES: SkillRadarMetric[] = [
+  { skill: "Listening", label_vi: "Nghe", score: 0, full_mark: 100 },
+  { skill: "Speaking", label_vi: "Nói", score: 0, full_mark: 100 },
+  { skill: "Reading", label_vi: "Đọc", score: 0, full_mark: 100 },
+  { skill: "Writing", label_vi: "Viết", score: 0, full_mark: 100 },
+  { skill: "Vocabulary", label_vi: "Từ vựng", score: 0, full_mark: 100 },
+  { skill: "Grammar", label_vi: "Ngữ pháp", score: 0, full_mark: 100 },
+];
+
 export function SkillRadarChart({ metrics }: SkillRadarChartProps) {
   const size = 280;
   const center = size / 2;
   const radius = 90;
   const levels = [25, 50, 75, 100];
 
-  const items =
-    metrics.length === 6
-      ? metrics
-      : [
-          { skill: "Listening", label_vi: "Nghe", score: 72, full_mark: 100 },
-          { skill: "Speaking", label_vi: "Nói", score: 66, full_mark: 100 },
-          { skill: "Reading", label_vi: "Đọc", score: 78, full_mark: 100 },
-          { skill: "Writing", label_vi: "Viết", score: 64, full_mark: 100 },
-          { skill: "Vocabulary", label_vi: "Từ vựng", score: 80, full_mark: 100 },
-          { skill: "Grammar", label_vi: "Ngữ pháp", score: 70, full_mark: 100 },
-        ];
+  const items = metrics.length > 0 ? metrics : EMPTY_AXES;
+  const hasScores = metrics.length > 0 && metrics.some((m) => m.score > 0);
 
   const getCoordinates = (index: number, valuePercent: number) => {
     const angle = (Math.PI * 2 * index) / items.length - Math.PI / 2;
@@ -34,12 +34,14 @@ export function SkillRadarChart({ metrics }: SkillRadarChartProps) {
     };
   };
 
-  const dataPolygonPoints = items
-    .map((m, idx) => {
-      const pt = getCoordinates(idx, Math.max(10, Math.min(100, m.score)));
-      return `${pt.x},${pt.y}`;
-    })
-    .join(" ");
+  const dataPolygonPoints = hasScores
+    ? items
+        .map((m, idx) => {
+          const pt = getCoordinates(idx, Math.max(0, Math.min(100, m.score)));
+          return `${pt.x},${pt.y}`;
+        })
+        .join(" ")
+    : "";
 
   return (
     <div className="flex flex-col items-center">
@@ -89,27 +91,32 @@ export function SkillRadarChart({ metrics }: SkillRadarChartProps) {
         })}
 
         {/* Active Skill Polygon */}
-        <polygon
-          points={dataPolygonPoints}
-          fill="rgba(15, 118, 110, 0.2)"
-          stroke="#0F766E"
-          strokeWidth="2"
-        />
+        {hasScores && (
+          <polygon
+            points={dataPolygonPoints}
+            fill="rgba(15, 118, 110, 0.2)"
+            stroke="#0F766E"
+            strokeWidth="2"
+          />
+        )}
 
         {/* Data vertices and labels */}
         {items.map((m, idx) => {
-          const pt = getCoordinates(idx, m.score);
+          const clampedScore = Math.max(0, Math.min(100, m.score));
+          const pt = getCoordinates(idx, clampedScore);
           const labelPt = getCoordinates(idx, 122);
           return (
             <g key={m.skill}>
-              <circle
-                cx={pt.x}
-                cy={pt.y}
-                r="4"
-                fill="#0F766E"
-                stroke="#ffffff"
-                strokeWidth="2"
-              />
+              {hasScores && (
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r="4"
+                  fill="#0F766E"
+                  stroke="#ffffff"
+                  strokeWidth="2"
+                />
+              )}
               <text
                 x={labelPt.x}
                 y={labelPt.y - 4}
@@ -122,14 +129,23 @@ export function SkillRadarChart({ metrics }: SkillRadarChartProps) {
                 x={labelPt.x}
                 y={labelPt.y + 10}
                 textAnchor="middle"
-                className="fill-[#0F766E] dark:fill-teal-400 text-[11px] font-extrabold"
+                className={
+                  hasScores
+                    ? "fill-[#0F766E] dark:fill-teal-400 text-[11px] font-extrabold"
+                    : "fill-stone-400 dark:fill-slate-500 text-[11px] font-semibold"
+                }
               >
-                {Math.round(m.score)}
+                {Math.round(clampedScore)}
               </text>
             </g>
           );
         })}
       </svg>
+      {!hasScores && (
+        <p className="mt-1 text-center text-xs text-stone-500 dark:text-slate-400">
+          Chưa có điểm đánh giá — hãy làm bài kiểm tra đầu vào hoặc bài học đầu tiên
+        </p>
+      )}
     </div>
   );
 }

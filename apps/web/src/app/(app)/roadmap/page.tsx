@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -13,7 +13,7 @@ import {
 import { useApp } from "@/context/app-context";
 import { apiClient } from "@/lib/api";
 import { RoadmapData, RoadmapLessonNode } from "@/types";
-import { cn } from "@/lib/utils";
+import { ErrorBanner } from "@/components/ErrorBanner";
 
 export default function LearningRoadmapPage() {
   const { activeLanguage, isLoadingAuth } = useApp();
@@ -21,44 +21,40 @@ export default function LearningRoadmapPage() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadRoadmap = useCallback(async () => {
     if (isLoadingAuth) return;
-    let isMounted = true;
     setLoading(true);
     setError(null);
-
-    apiClient
-      .getRoadmap(activeLanguage)
-      .then((res) => {
-        if (isMounted) setRoadmap(res);
-      })
-      .catch((err: Error) => {
-        if (isMounted) setError(err.message);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
+    try {
+      const res = await apiClient.getRoadmap(activeLanguage);
+      setRoadmap(res);
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải lộ trình học.");
+    } finally {
+      setLoading(false);
+    }
   }, [activeLanguage, isLoadingAuth]);
+
+  useEffect(() => {
+    void loadRoadmap();
+  }, [loadRoadmap]);
 
   if (loading || isLoadingAuth) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-32 rounded-2xl bg-slate-900/60 border border-slate-800" />
-        <div className="h-96 rounded-2xl bg-slate-900/60 border border-slate-800" />
+        <div className="h-32 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800" />
+        <div className="h-96 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800" />
       </div>
     );
   }
 
   if (error || !roadmap) {
     return (
-      <div className="rounded-2xl border border-rose-500/30 bg-rose-950/20 p-6 text-rose-300">
-        <h2 className="text-base font-bold">Không thể tải Lộ trình học</h2>
-        <p className="mt-1 text-xs text-rose-400">{error}</p>
-      </div>
+      <ErrorBanner
+        title="Không thể tải Lộ trình học"
+        message={error}
+        onRetry={() => void loadRoadmap()}
+      />
     );
   }
 

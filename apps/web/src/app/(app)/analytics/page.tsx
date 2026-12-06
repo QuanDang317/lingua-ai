@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -25,6 +25,7 @@ import {
   SubmitRemediationResponse,
 } from "@/types";
 import { SkillRadarChart } from "@/components/dashboard/skill-radar-chart";
+import { ErrorBanner } from "@/components/ErrorBanner";
 
 type ActiveTab = "remediation" | "placement" | "analytics";
 
@@ -33,6 +34,8 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("remediation");
   const [hub, setHub] = useState<AdaptiveAnalyticsHubResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Mistake Filter & Remediation Session States
   const [priorityFilter, setPriorityFilter] = useState<
@@ -58,8 +61,9 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
   const [placementResult, setPlacementResult] =
     useState<SubmitPlacementTestResponse | null>(null);
 
-  const loadHubAndPlacement = async () => {
+  const loadHubAndPlacement = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [hubData, placeData] = await Promise.all([
         apiClient.getAdaptiveAnalyticsHub(activeLanguage),
@@ -67,22 +71,26 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
       ]);
       setHub(hubData);
       setPlacementCatalog(placeData);
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải dữ liệu phân tích tiến độ.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeLanguage]);
 
   useEffect(() => {
     setRemediationSession(null);
     setRemediationResult(null);
     setPlacementResult(null);
     setPlacementAnswers({});
-    loadHubAndPlacement();
-  }, [activeLanguage]);
+    setActionError(null);
+    void loadHubAndPlacement();
+  }, [loadHubAndPlacement]);
 
   const handleStartRemediation = async (specificIds?: string[]) => {
     setLoadingRemediation(true);
     setRemediationResult(null);
+    setActionError(null);
     try {
       const res = await apiClient.generateRemediationSession({
         language_code: activeLanguage,
@@ -90,6 +98,8 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
       });
       setRemediationSession(res);
       setRemediationAnswers({});
+    } catch (err) {
+      setActionError((err as Error).message || "Không thể tạo phiên ôn bù.");
     } finally {
       setLoadingRemediation(false);
     }
@@ -98,6 +108,7 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
   const handleSubmitRemediation = async () => {
     if (!remediationSession) return;
     setLoadingRemediation(true);
+    setActionError(null);
     try {
       const formatted = remediationSession.drills.map((d) => ({
         mistake_id: d.mistake_id,
@@ -110,6 +121,8 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
       setRemediationResult(res);
       await loadHubAndPlacement();
       await refreshUser();
+    } catch (err) {
+      setActionError((err as Error).message || "Không thể nộp bài ôn bù.");
     } finally {
       setLoadingRemediation(false);
     }
@@ -117,6 +130,7 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
 
   const handleSubmitPlacementTest = async () => {
     setSubmittingPlacement(true);
+    setActionError(null);
     try {
       const res = await apiClient.submitPlacementTest({
         language_code: activeLanguage,
@@ -125,16 +139,30 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
       setPlacementResult(res);
       await loadHubAndPlacement();
       await refreshUser();
+    } catch (err) {
+      setActionError((err as Error).message || "Không thể nộp bài kiểm tra đầu vào.");
     } finally {
       setSubmittingPlacement(false);
     }
   };
 
-  if (loading || !hub) {
+  if (loading) {
     return (
       <div className="p-8 space-y-6">
-        <div className="h-28 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
-        <div className="h-96 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
+        <div className="h-28 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 animate-pulse" />
+        <div className="h-96 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (error || !hub) {
+    return (
+      <div className="p-6 lg:p-8 max-w-7xl mx-auto">
+        <ErrorBanner
+          title="Không thể tải Tiến độ học"
+          message={error}
+          onRetry={() => void loadHubAndPlacement()}
+        />
       </div>
     );
   }
@@ -147,6 +175,9 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
 
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      {actionError && (
+        <ErrorBanner title="Thao tác thất bại" message={actionError} />
+      )}
       {/* Header Banner */}
       <div className="rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-none">
         <div className="space-y-1.5">
@@ -586,7 +617,12 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
       {/* ==================================================================== */}
       {/* TAB 3: SKILL RADAR, WEEKLY STUDY ACTIVITY, STREAK & BADGES           */}
       {/* ==================================================================== */}
-      {activeTab === "analytics" && (
+      {activeTab === "analytics" && (() => {
+        const totalWeeklyMinutes = hub.weekly_study_series.reduce(
+          (sum, pt) => sum + (pt.minutes_studied || 0),
+          0
+        );
+        return (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           {/* Left 5 Columns: 6-Axis Skill Radar */}
           <div className="lg:col-span-5 rounded-xl bg-white dark:bg-slate-900/90 border border-stone-200 dark:border-slate-800 p-6 space-y-4 shadow-none">
@@ -612,8 +648,12 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
 
               <div className="grid grid-cols-7 gap-2 items-end h-40 pt-4 px-2">
                 {hub.weekly_study_series.map((pt) => {
-                  const pct = Math.min(100, Math.round((pt.minutes_studied / 50) * 100));
-                  const metGoal = pt.minutes_studied >= pt.goal_minutes;
+                  const scaleBase = Math.max(50, pt.goal_minutes || 50);
+                  const pct =
+                    pt.minutes_studied > 0
+                      ? Math.min(100, Math.round((pt.minutes_studied / scaleBase) * 100))
+                      : 0;
+                  const metGoal = pt.goal_minutes > 0 && pt.minutes_studied >= pt.goal_minutes;
                   return (
                     <div
                       key={pt.day_label}
@@ -637,6 +677,12 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
                   );
                 })}
               </div>
+
+              {totalWeeklyMinutes === 0 && (
+                <p className="text-center text-xs text-stone-500 dark:text-slate-400 pt-1">
+                  Chưa có hoạt động trong 7 ngày qua
+                </p>
+              )}
             </div>
 
             {/* Gamification Badges */}
@@ -652,20 +698,43 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
                     className={`p-4 rounded-xl border flex items-start gap-3 ${
                       b.unlocked
                         ? "bg-amber-50 border-amber-200 dark:bg-amber-950/20 dark:border-amber-500/30"
-                        : "bg-stone-50 border-stone-200 dark:bg-slate-950/60 dark:border-slate-800 opacity-60"
+                        : "bg-stone-50 border-stone-200 dark:bg-slate-950/60 dark:border-slate-800 opacity-75"
                     }`}
                   >
-                    <div className="p-2.5 rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+                    <div
+                      className={`p-2.5 rounded-xl ${
+                        b.unlocked
+                          ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+                          : "bg-stone-200 text-stone-500 dark:bg-slate-800 dark:text-slate-400"
+                      }`}
+                    >
                       <Zap className="w-5 h-5" />
                     </div>
-                    <div className="space-y-1">
-                      <div className="text-xs font-bold text-slate-900 dark:text-white">
-                        {b.title_vi}
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {b.title_vi}
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold border ${
+                            b.unlocked
+                              ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300"
+                              : "bg-stone-100 text-stone-600 border-stone-200 dark:bg-slate-900 dark:text-slate-400 dark:border-slate-700"
+                          }`}
+                        >
+                          {b.unlocked ? "Đã mở khóa" : "Chưa mở khóa"}
+                        </span>
                       </div>
                       <p className="text-[11px] text-slate-700 dark:text-slate-300">
                         {b.description_vi}
                       </p>
-                      <span className="inline-block text-[10px] font-semibold text-amber-800 dark:text-amber-300">
+                      <span
+                        className={`inline-block text-[10px] font-semibold ${
+                          b.unlocked
+                            ? "text-amber-800 dark:text-amber-300"
+                            : "text-stone-500 dark:text-slate-400"
+                        }`}
+                      >
                         {b.progress_label}
                       </span>
                     </div>
@@ -675,7 +744,8 @@ export default function AdaptivePersonalizationAndAnalyticsPage() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

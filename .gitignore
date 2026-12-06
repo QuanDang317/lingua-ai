@@ -38,3 +38,13 @@ next-env.d.ts
 .DS_Store
 Thumbs.db
 *.log
+
+# Local Knowledge Graph (generated)
+graphify-out/
+.graphifyignore
+
+# Playwright artifacts
+apps/web/playwright-report/
+apps/web/test-results/
+
+

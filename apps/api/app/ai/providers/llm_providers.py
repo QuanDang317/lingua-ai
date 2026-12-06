@@ -1,9 +1,7 @@
-import json
 import logging
 from typing import Any
 
-import httpx
-
+from app.ai.gemini_client import gemini_client
 from app.ai.interfaces.llm import LLMProvider, PronunciationProvider
 from app.core.config import settings
 
@@ -150,7 +148,7 @@ class HybridLLMAdapter(LLMProvider):
     @property
     def provider_name(self) -> str:
         if self._configured_provider == "gemini" and settings.GEMINI_API_KEY:
-            return f"gemini ({settings.GEMINI_MODEL})"
+            return f"gemini ({settings.resolved_gemini_model})"
         if self._configured_provider == "openai" and settings.OPENAI_API_KEY:
             return f"openai ({settings.OPENAI_MODEL})"
         return f"{self._configured_provider} (adaptive-pedagogical-engine)"
@@ -166,6 +164,7 @@ class HybridLLMAdapter(LLMProvider):
         )
 
         # If external Gemini API key is configured, attempt live structured generation first
+        fallback_used = False
         if self._configured_provider == "gemini" and settings.GEMINI_API_KEY:
             try:
                 live_result = await self._call_gemini_remedial(
@@ -173,7 +172,9 @@ class HybridLLMAdapter(LLMProvider):
                 )
                 if live_result:
                     return live_result
+                fallback_used = True
             except Exception as exc:
+                fallback_used = True
                 logger.warning("Gemini API call fallback triggered: %s", exc)
 
         drills: list[dict[str, Any]] = []
@@ -225,7 +226,12 @@ class HybridLLMAdapter(LLMProvider):
             f"cần củng cố ({', '.join(tags)}). Hãy hoàn thành các bài tập bổ trợ dưới đây để nắm vững bản chất trước khi mở khóa cấp độ tiếp theo!"
         )
         return {
-            "provider": self.provider_name,
+            "provider": (
+                f"{self._configured_provider} (adaptive-pedagogical-engine-fallback)"
+                if fallback_used
+                else self.provider_name
+            ),
+            "fallback": fallback_used,
             "coach_message_vi": coach_message_vi,
             "drills": drills,
         }
@@ -233,27 +239,19 @@ class HybridLLMAdapter(LLMProvider):
     async def _call_gemini_remedial(
         self, language_code: str, tags: list[str], mistake_examples: list[str]
     ) -> dict[str, Any] | None:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{settings.GEMINI_MODEL}:generateContent?key={settings.GEMINI_API_KEY}"
         prompt = (
             f"Bạn là Giáo viên bản xứ của LinguaAI dạy ngôn ngữ '{language_code}'. "
             f"Học viên vừa làm sai các skill_tags: {tags}. Ví dụ lỗi: {mistake_examples}. "
             "Hãy trả về JSON có trường 'coach_message_vi' và mảng 'drills' gồm các object "
             "(skill_tag, title_vi, grammar_or_phonetic_rule_vi, practice_question, options [4 phần tử], correct_answer, explanation_vi)."
         )
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.post(
-                url,
-                json={
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"responseMimeType": "application/json"},
-                },
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            text = data["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(text)
-            parsed["provider"] = self.provider_name
-            return parsed
+        res = await gemini_client.generate_json(prompt=prompt)
+        parsed = dict(res.data)
+        if not isinstance(parsed.get("drills"), list) or not parsed["drills"]:
+            return None
+        parsed["provider"] = self.provider_name
+        parsed["fallback"] = False
+        return parsed
 
     async def build_active_memory_system_prompt(
         self,

@@ -1,7 +1,10 @@
+import logging
 from pathlib import Path
 from typing import Literal
-from pydantic import model_validator
+from pydantic import PrivateAttr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 def resolve_root_env_path(config_file: Path | str = __file__) -> Path:
     """Resolve `<repo_root>/.env` safely even inside shallow container layouts like `/app/app/core/config.py`."""
@@ -58,7 +61,11 @@ class Settings(BaseSettings):
     ENABLE_UNOFFICIAL_TRANSLATE_FALLBACK: bool = False
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_TIMEOUT_SECONDS: float = 20.0
+    GEMINI_MAX_RETRIES: int = 2
+    GEMINI_DAILY_QUOTA_PER_USER: int = 100
+    GEMINI_CACHE_TTL_SECONDS: int = 600
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
     AZURE_SPEECH_KEY: str = ""
@@ -69,6 +76,22 @@ class Settings(BaseSettings):
     MAX_VOICE_SESSION_SECONDS: int = 900
     VOICE_CHUNK_MS: int = 100
     GATEKEEPER_PASS_THRESHOLD: float = 80.0
+
+    _warned_deprecated_gemini_model: bool = PrivateAttr(default=False)
+
+    @property
+    def resolved_gemini_model(self) -> str:
+        """Normalize empty or deprecated gemini-2.5-flash model names to gemini-3.5-flash-lite."""
+        raw = self.GEMINI_MODEL.strip()
+        if raw in {"", "gemini-2.5-flash"}:
+            if not self._warned_deprecated_gemini_model:
+                logger.warning(
+                    "GEMINI_MODEL=%r is deprecated or empty; normalizing to 'gemini-3.5-flash-lite'.",
+                    self.GEMINI_MODEL,
+                )
+                self._warned_deprecated_gemini_model = True
+            return "gemini-3.5-flash-lite"
+        return raw
 
     @model_validator(mode="after")
     def validate_production_security(self) -> "Settings":

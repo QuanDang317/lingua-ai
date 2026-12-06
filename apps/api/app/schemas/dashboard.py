@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 import uuid
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class SkillRadarMetric(BaseModel):
@@ -78,6 +78,15 @@ class RecentVoiceSessionFeedbackSchema(BaseModel):
     highlights: list[dict[str, Any]]
 
 
+class RecommendedActionItem(BaseModel):
+    action_type: str
+    title_vi: str
+    description_vi: str
+    target_skill: str | None = None
+    priority: str = "medium"
+    route: str
+
+
 class DashboardOverviewResponse(BaseModel):
     user_full_name: str
     active_language_code: str
@@ -99,6 +108,10 @@ class DashboardOverviewResponse(BaseModel):
     weak_skill_tags: list[str]
     recommended_next_lesson: RecommendedLessonSummary | None = None
     due_vocabulary_count: int
+    due_vocab_count: int = 0
+    vocab_retention_percent: float = 0.0
     due_vocabulary_preview: list[DueVocabularyItemSchema]
     high_priority_mistakes: list[MistakeLedgerItemSchema]
     recent_voice_feedback: RecentVoiceSessionFeedbackSchema | None = None
+    weak_skill_focus: str | None = None
+    recommended_actions: list[RecommendedActionItem] = Field(default_factory=list)

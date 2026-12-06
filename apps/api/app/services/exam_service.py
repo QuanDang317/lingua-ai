@@ -1196,6 +1196,251 @@ CANONICAL_EXAMS: list[dict] = [
             },
         ],
     },
+    # --------------------------------------------------------------------------
+    # 5. HSKK SƠ CẤP (CHINESE SPEAKING PROFICIENCY - ELEMENTARY MOCK)
+    # --------------------------------------------------------------------------
+    {
+        "code": "HSKK-BASIC-MOCK",
+        "language_code": "zh",
+        "exam_system": "HSKK Khẩu ngữ Sơ cấp (Chinese Speaking Proficiency)",
+        "title": "Đề thi thử HSKK Sơ cấp (初级) – Phản xạ Thanh điệu, Hỏi đáp & Thuyết trình",
+        "subtitle_vi": "Mô phỏng trọn vẹn 3 phần thi HSKK Sơ cấp chuẩn Hanban (Nghe lặp lại, Nghe trả lời nhanh, Trả lời chủ đề) gắn kết lộ trình HSK 3.0 Cấp 1–3.",
+        "duration_minutes": 20,
+        "score_scale_label": "Thang điểm HSKK: 0 – 100 (Đạt chuẩn >= 60 điểm)",
+        "hsk_standard_badge": "HSKK Sơ cấp (初级) • Gắn kết HSK 3.0 Cấp 1–3",
+        "sections": [
+            {
+                "section_id": "hskk_basic_p1",
+                "title": "Phần 1: 听后重复 (Nghe và Lặp lại – Thanh điệu & Biến điệu)",
+                "skill_domain": "speaking",
+                "time_minutes": 6,
+                "instructions_vi": "Nghe câu mẫu và chọn phương án phát âm/biến điệu chuẩn Bắc Kinh nhất để lặp lại chính xác.",
+                "questions": [
+                    {
+                        "question_id": "hskk_b_q1",
+                        "part_or_section": "HSKK 初级 第一部分 (听后重复)",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "audio_transcript": "录音：你好，我想买一本不太贵的汉语词典。",
+                        "prompt": "1. Khi lặp lại câu '你好，我想买一本不太贵的汉语词典', chuỗi biến điệu chuẩn của '你好', '一本', '不太贵' là gì?",
+                        "options": [
+                            "ní hǎo / yì běn / bú tài guì",
+                            "nǐ hǎo / yī běn / bù tài guì",
+                            "nì hǎo / yí běn / bǔ tài guì",
+                            "ní hào / yì běn / bù tài guì",
+                        ],
+                        "correct_answer": "ní hǎo / yì běn / bú tài guì",
+                        "skill_tag": "zh_tone_3_sandhi",
+                        "explanation_vi": "你好 (3+3 -> ní hǎo); 一 đứng trước Thanh 3 (本 běn) biến thành Thanh 4 (yì běn); 不 đứng trước Thanh 4 (太 tài) biến thành Thanh 2 (bú tài).",
+                    },
+                    {
+                        "question_id": "hskk_b_q2",
+                        "part_or_section": "HSKK 初级 第一部分 (听后重复)",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "audio_transcript": "录音：老师每天早上七点半去学校上课。",
+                        "prompt": "2. Khi phát âm '老师' và '早上' trong câu trên, thanh mẫu nào cần uốn lưỡi (quặt lưỡi)?",
+                        "options": [
+                            "Âm tiết '师 (shī)' và '上 (shàng)' dùng thanh mẫu quặt lưỡi sh-",
+                            "Âm tiết '早 (zǎo)' dùng thanh mẫu quặt lưỡi zh-",
+                            "Cả '早' và '师' đều là âm đầu lưỡi thẳng s-/z-",
+                            "Không có âm tiết nào uốn lưỡi",
+                        ],
+                        "correct_answer": "Âm tiết '师 (shī)' và '上 (shàng)' dùng thanh mẫu quặt lưỡi sh-",
+                        "skill_tag": "zh_pinyin_initials_zh_ch_sh",
+                        "explanation_vi": "'师 (shī)' và '上 (shàng)' là âm quặt lưỡi sh-, đối lập với âm đầu lưỡi thẳng z- trong '早 (zǎo)'.",
+                    },
+                ],
+            },
+            {
+                "section_id": "hskk_basic_p2",
+                "title": "Phần 2: 听后回答 (Nghe câu hỏi và Phản xạ trả lời ngắn)",
+                "skill_domain": "speaking",
+                "time_minutes": 7,
+                "instructions_vi": "Nghe câu hỏi giao tiếp và chọn câu trả lời đúng trật tự ngữ pháp tiếng Trung tự nhiên nhất.",
+                "questions": [
+                    {
+                        "question_id": "hskk_b_q3",
+                        "part_or_section": "HSKK 初级 第二部分 (听后回答)",
+                        "question_type": "question_response",
+                        "skill_domain": "speaking",
+                        "audio_transcript": "问：你每天一般几点睡觉？",
+                        "prompt": "3. Giám khảo hỏi: '你每天一般几点睡觉？' (Mỗi ngày bạn thường đi ngủ lúc mấy giờ?) — Câu trả lời tự nhiên nhất:",
+                        "options": [
+                            "我每天一般晚上十一点左右睡觉。",
+                            "我睡觉每天晚上十一点一般。",
+                            "每天我十一点睡觉在晚上。",
+                            "睡觉我十一点每天。",
+                        ],
+                        "correct_answer": "我每天一般晚上十一点左右睡觉。",
+                        "skill_tag": "zh_word_order_svo",
+                        "explanation_vi": "Trong tiếng Trung, trạng ngữ thời gian ('每天一般晚上十一点左右') luôn đứng trước động từ chính ('睡觉').",
+                    },
+                    {
+                        "question_id": "hskk_b_q4",
+                        "part_or_section": "HSKK 初级 第二部分 (听后回答)",
+                        "question_type": "question_response",
+                        "skill_domain": "speaking",
+                        "audio_transcript": "问：周末你喜欢跟朋友去哪儿玩儿？",
+                        "prompt": "4. Giám khảo hỏi: '周末你喜欢跟朋友去哪儿玩儿？' — Câu trả lời chuẩn trật tự '跟 ai + ở đâu/làm gì':",
+                        "options": [
+                            "周末我常跟朋友去公园散步或者喝茶。",
+                            "周末我喜欢去公园跟朋友。",
+                            "我跟去公园朋友周末玩儿。",
+                            "去公园我朋友跟周末。",
+                        ],
+                        "correct_answer": "周末我常跟朋友去公园散步或者喝茶。",
+                        "skill_tag": "zh_word_order_svo",
+                        "explanation_vi": "Cấu trúc chuẩn: Thời gian (周末) + Chủ ngữ (我) + Phó từ (常) + 跟 + Đối tượng (朋友) + 去 + Địa điểm (公园) + Động tác.",
+                    },
+                ],
+            },
+            {
+                "section_id": "hskk_basic_p3",
+                "title": "Phần 3: 回答问题 (Trình bày theo chủ đề HSKK Sơ cấp)",
+                "skill_domain": "speaking",
+                "time_minutes": 7,
+                "instructions_vi": "Đọc đề bài thuyết trình ngắn (1.5 phút) và chọn cấu trúc diễn đạt mạch lạc, giàu điểm ngữ pháp nhất.",
+                "questions": [
+                    {
+                        "question_id": "hskk_b_q5",
+                        "part_or_section": "HSKK 初级 第三部分 (命题说话)",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "stimulus_text": "Chủ đề HSKK: 请介绍一下你最喜欢的一门外语，说说你为什么学习它，以及你是怎么学习的。",
+                        "prompt": "5. Đoạn mở bài và triển khai nào đạt tiêu chuẩn HSKK Sơ cấp cao điểm nhất?",
+                        "options": [
+                            "我最喜欢汉语。虽然汉字写起来有一点儿难，但是我每天早上练习发音和听写，所以口语越来越流利了。",
+                            "我喜欢汉语。汉语好。我学习。",
+                            "汉语因为我喜欢，所以难但是学。",
+                            "我学习汉语在每天早上图书馆但是很累。",
+                        ],
+                        "correct_answer": "我最喜欢汉语。虽然汉字写起来有一点儿难，但是我每天早上练习发音和听写，所以口语越来越流利了。",
+                        "skill_tag": "zh_suiran_danshi_conjunction",
+                        "explanation_vi": "Đáp án A kết hợp trôi chảy liên từ '虽然……但是……', '所以', trạng ngữ thời gian trước động từ và bổ ngữ biến đổi '越来越流利了'.",
+                    },
+                    {
+                        "question_id": "hskk_b_q6",
+                        "part_or_section": "HSKK 初级 第三部分 (命题说话)",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "stimulus_text": "Chủ đề HSKK: 请谈谈你最难忘的一次旅行 (Hãy kể về một chuyến du lịch khó quên nhất của bạn).",
+                        "prompt": "6. Câu kết thúc bài nói HSKK nào sử dụng đúng cấu trúc câu chữ '把' và '对……感兴趣'?",
+                        "options": [
+                            "那次旅行不仅让我对当地文化更感兴趣，也让我把很多平时学到的汉语用在了实际生活中。",
+                            "那次旅行我把当地文化很感兴趣。",
+                            "我把很多汉语在生活中用那次旅行。",
+                            "当地文化把我感兴趣了那次旅行。",
+                        ],
+                        "correct_answer": "那次旅行不仅让我对当地文化更感兴趣，也让我把很多平时学到的汉语用在了实际生活中。",
+                        "skill_tag": "zh_ba_sentence_structure",
+                        "explanation_vi": "Sử dụng chính xác '对……感兴趣' (hứng thú với) và câu chữ 把 ('把 + tân ngữ + 用在 + 实际生活中').",
+                    },
+                ],
+            },
+        ],
+    },
+    # --------------------------------------------------------------------------
+    # 6. HSKK TRUNG CẤP (CHINESE SPEAKING PROFICIENCY - INTERMEDIATE MOCK)
+    # --------------------------------------------------------------------------
+    {
+        "code": "HSKK-INTERMEDIATE-MOCK",
+        "language_code": "zh",
+        "exam_system": "HSKK Khẩu ngữ Trung cấp (Chinese Speaking Proficiency)",
+        "title": "Đề thi thử HSKK Trung cấp (中级) – Lặp lại câu dài, Tả tranh & Biện luận",
+        "subtitle_vi": "Kiểm tra khả năng nói đoạn văn dài, miêu tả tình huống công sở và trình bày quan điểm với thành ngữ theo chuẩn HSK 3.0 Cấp 4–6.",
+        "duration_minutes": 25,
+        "score_scale_label": "Thang điểm HSKK: 0 – 100 (Đạt chuẩn >= 60 điểm)",
+        "hsk_standard_badge": "HSKK Trung cấp (中级) • Gắn kết HSK 3.0 Cấp 4–6",
+        "sections": [
+            {
+                "section_id": "hskk_mid_p1",
+                "title": "Phần 1: 听后重复 (Nghe lặp lại câu ghép Trung cấp)",
+                "skill_domain": "speaking",
+                "time_minutes": 8,
+                "instructions_vi": "Xác định cấu trúc liên từ và thanh điệu chính xác để lặp lại câu phức HSKK Trung cấp.",
+                "questions": [
+                    {
+                        "question_id": "hskk_m_q1",
+                        "part_or_section": "HSKK 中级 第一部分",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "audio_transcript": "录音：无论遇到多么大的困难，只要大家团结合作，就没有解决不了的问题。",
+                        "prompt": "1. Trong câu vừa nghe, cặp cấu trúc điều kiện/bao quát nào được kết hợp?",
+                        "options": [
+                            "无论……，只要……，就…… (Bất luận..., chỉ cần..., thì...)",
+                            "虽然……，但是…… (Tuy..., nhưng...)",
+                            "与其……，不如…… (Thà..., còn hơn...)",
+                            "之所以……，是因为…… (Sở dĩ..., là vì...)",
+                        ],
+                        "correct_answer": "无论……，只要……，就…… (Bất luận..., chỉ cần..., thì...)",
+                        "skill_tag": "zh_complex_conjunctions",
+                        "explanation_vi": "HSKK Trung cấp thường ghép '无论 + câu hỏi phiếm chỉ' với '只要……，就……' để nhấn mạnh quyết tâm.",
+                    },
+                    {
+                        "question_id": "hskk_m_q2",
+                        "part_or_section": "HSKK 中级 第一部分",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "audio_transcript": "录音：养成良好的阅读习惯，对提高语言表达能力大有帮助。",
+                        "prompt": "2. Cụm '养成……习惯' và '对……大有帮助' trong câu trên mang nghĩa chuẩn là:",
+                        "options": [
+                            "Hình thành thói quen ... và có ích rất lớn đối với việc ...",
+                            "Từ bỏ thói quen ... vì không có ích cho việc ...",
+                            "Đọc sách mỗi ngày sẽ làm giảm khả năng diễn đạt",
+                            "Chỉ đọc sách mới cần thiết trong học ngoại ngữ",
+                        ],
+                        "correct_answer": "Hình thành thói quen ... và có ích rất lớn đối với việc ...",
+                        "skill_tag": "zh_hsk4_6_synonym_collocation",
+                        "explanation_vi": "'养成……习惯' (hình thành/bồi dưỡng thói quen) và '对……大有帮助' (giúp ích rất lớn cho...) là collocation vàng cho HSKK Trung cấp.",
+                    },
+                ],
+            },
+            {
+                "section_id": "hskk_mid_p2",
+                "title": "Phần 2 & 3: 看图说话 & 回答问题 (Miêu tả tình huống & Trình bày quan điểm)",
+                "skill_domain": "speaking",
+                "time_minutes": 17,
+                "instructions_vi": "Chọn cách diễn đạt HSKK Trung cấp logic, tự nhiên và sử dụng thành ngữ đúng ngữ cảnh.",
+                "questions": [
+                    {
+                        "question_id": "hskk_m_q3",
+                        "part_or_section": "HSKK 中级 第二部分 (看图说话)",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "stimulus_text": "Tình huống tranh: Một nhóm nhân viên trẻ đang thảo luận sôi nổi quanh bảng trắng có biểu đồ tăng trưởng trong phòng họp hiện đại.",
+                        "prompt": "3. Câu mở đầu miêu tả tranh nào tự nhiên và giàu từ vựng HSK 4–5 nhất?",
+                        "options": [
+                            "从图片中我们可以看到，几位年轻的同事正在会议室里围绕着白板上的数据图表热烈地讨论工作方案。",
+                            "图片里有很多人在房间看白板说话。",
+                            "他们把白板在会议室里已经站着看了。",
+                            "尽管他们很累，所以他们在看图表。",
+                        ],
+                        "correct_answer": "从图片中我们可以看到，几位年轻的同事正在会议室里围绕着白板上的数据图表热烈地讨论工作方案。",
+                        "skill_tag": "zh_reading_academic_inference",
+                        "explanation_vi": "Mẫu mở đầu chuẩn HSKK Trung cấp: '从图片中我们可以看到……' kết hợp trạng ngữ '正在 + nơi chốn + 围绕着…… + 热烈地讨论……'.",
+                    },
+                    {
+                        "question_id": "hskk_m_q4",
+                        "part_or_section": "HSKK 中级 第三部分 (回答问题)",
+                        "question_type": "multiple_choice",
+                        "skill_domain": "speaking",
+                        "stimulus_text": "Đề bài HSKK: 有人认为人工智能翻译会取代外语学习，你同意这种观点吗？为什么？",
+                        "prompt": "4. Luận điểm phản biện nào dùng chính xác thành ngữ và cấu trúc '只有……，才……'?",
+                        "options": [
+                            "我并不完全同意。机器翻译虽然快捷，但语言学习不可能一蹴而就；只有通过真实的跨文化交流，才能体会语言背后的情感共鸣。",
+                            "我同意，因为机器翻译让我们画蛇添足，不用学外语了。",
+                            "虽然人工智能很方便，所以大家都不需要口语交流。",
+                            "只有用机器翻译，大家就一定能成为语言专家。",
+                        ],
+                        "correct_answer": "我并不完全同意。机器翻译虽然快捷，但语言学习不可能一蹴而就；只有通过真实的跨文化交流，才能体会语言背后的情感共鸣。",
+                        "skill_tag": "zh_zhiyou_cai_ba_translation",
+                        "explanation_vi": "Sử dụng thành ngữ '一蹴而就' (thành công ngay lập tức) và cấu trúc '只有……，才……' để phản biện thuyết phục.",
+                    },
+                ],
+            },
+        ],
+    },
 ]
 
 from app.services.exam_catalog_expander import get_expanded_canonical_exams  # noqa: E402
@@ -1312,8 +1557,14 @@ async def get_exam_center_overview(
             )
         )
 
-    # Sort so authentic ETS 2024 and H11006 appear first
-    mock_specs.sort(key=lambda s: 0 if "PRACTICE_1" in s.exam_code or "H11006" in s.exam_code else 1)
+    # Sort so authentic ETS 2024, H11006, and HSKK mocks appear near the top
+    mock_specs.sort(
+        key=lambda s: (
+            0
+            if "PRACTICE_1" in s.exam_code or "H11006" in s.exam_code
+            else (1 if "HSKK" in s.exam_code else 2)
+        )
+    )
 
     # Exam system cards
     systems_summary = [
@@ -1457,10 +1708,19 @@ async def submit_mock_test_attempt(
                 sec_correct += 1
             else:
                 weak_tags.append(q.skill_tag)
+                mistake_type = (
+                    "grammar"
+                    if q.skill_domain == "reading"
+                    else (
+                        "tone"
+                        if q.skill_domain == "speaking" and ("tone" in q.skill_tag or "sandhi" in q.skill_tag)
+                        else ("pronunciation" if q.skill_domain == "speaking" else "listening_decoding")
+                    )
+                )
                 mistake = LearningMistake(
                     user_id=user_id,
                     language_code=mod.language_code,
-                    mistake_type="grammar" if q.skill_domain == "reading" else "listening_decoding",
+                    mistake_type=mistake_type,
                     category_tag=q.skill_tag,
                     incorrect_input=ans or "(Không trả lời)",
                     correct_suggestion=q.correct_answer,

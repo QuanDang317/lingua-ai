@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Headphones,
   Play,
+  PlusCircle,
   Square,
   Repeat,
   Gauge,
@@ -15,7 +16,6 @@ import {
   AlertTriangle,
   Info,
   Loader2,
-  Sparkles,
 } from "lucide-react";
 import { useApp } from "@/context/app-context";
 import { apiClient } from "@/lib/api";
@@ -25,6 +25,8 @@ import {
 } from "@/types";
 import { speakNativeAudio, stopNativeAudio } from "@/lib/utils";
 import { IpaBadge } from "@/components/IpaBadge";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { GenerationMetaBadge } from "@/components/GenerationMetaBadge";
 
 const SPEED_OPTIONS = [0.75, 1.0, 1.25, 1.5];
 
@@ -35,10 +37,13 @@ export default function SmartListeningLabPage() {
     null
   );
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Audio Playback & Sentence Loop State
   const [playingIndex, setPlayingIndex] = useState<number | null>(null);
   const [loopSentenceIndex, setLoopSentenceIndex] = useState<number | null>(null);
+  const loopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loopSentenceIndexRef = useRef<number | null>(null);
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1.0);
 
   // Multi-Layer Transcript Visibility Toggles
@@ -64,10 +69,10 @@ export default function SmartListeningLabPage() {
     stopAudio();
     try {
       const existingIds = tracks.map((t) => t.track_id);
-      const newTrack = await apiClient.generateListeningTrack(
-        activeLanguage,
-        existingIds
-      );
+      const newTrack = await apiClient.generateListeningTrack({
+        language_code: activeLanguage,
+        exclude_ids: existingIds,
+      });
       setTracks((prev) => [
         newTrack,
         ...prev.filter((t) => t.track_id !== newTrack.track_id),
@@ -79,61 +84,91 @@ export default function SmartListeningLabPage() {
       setPlayingIndex(null);
       setLoopSentenceIndex(null);
     } catch (err: unknown) {
-      console.error("Failed to generate new listening exercise:", err);
       setGenerateError(
-        "Không thể sinh bài luyện nghe mới lúc này. Vui lòng bấm thử lại."
+        err instanceof Error && err.message
+          ? err.message
+          : "Không thể sinh bài luyện nghe mới lúc này. Vui lòng thử lại."
       );
     } finally {
       setGeneratingNewTrack(false);
     }
   };
 
-  useEffect(() => {
-    let mounted = true;
+  const loadTracks = useCallback(async () => {
     setLoading(true);
+    setError(null);
     setDiagnosticResult(null);
-    apiClient
-      .getListeningTracks(activeLanguage)
-      .then((res) => {
-        if (!mounted) return;
-        setTracks(res);
-        if (res.length > 0) {
-          setSelectedTrack(res[0]);
-        }
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
-      });
+    try {
+      const res = await apiClient.getListeningTracks(activeLanguage);
+      setTracks(res);
+      if (res.length > 0) {
+        setSelectedTrack(res[0]);
+      } else {
+        setSelectedTrack(null);
+      }
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải danh sách bài luyện nghe.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeLanguage]);
+
+  const clearLoopTimer = useCallback(() => {
+    if (loopTimerRef.current !== null) {
+      clearTimeout(loopTimerRef.current);
+      loopTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTracks();
     return () => {
-      mounted = false;
+      clearLoopTimer();
+      loopSentenceIndexRef.current = null;
       stopNativeAudio();
     };
-  }, [activeLanguage]);
+  }, [loadTracks, clearLoopTimer]);
 
   useEffect(() => {
     return () => {
+      clearLoopTimer();
+      loopSentenceIndexRef.current = null;
       if (typeof window !== "undefined") {
         stopNativeAudio();
       }
     };
-  }, [activeLanguage]);
+  }, [activeLanguage, clearLoopTimer]);
 
   const speakSentence = (text: string, index: number, isLoop = false) => {
+    clearLoopTimer();
+    if (isLoop) {
+      loopSentenceIndexRef.current = index;
+    }
     speakNativeAudio(text, activeLanguage, {
       rate: playbackSpeed,
       onStart: () => setPlayingIndex(index),
       onEnd: () => {
-        if (isLoop || loopSentenceIndex === index) {
-          setTimeout(() => speakSentence(text, index, true), 450);
+        if (loopSentenceIndexRef.current === index) {
+          loopTimerRef.current = setTimeout(() => {
+            loopTimerRef.current = null;
+            if (loopSentenceIndexRef.current === index) {
+              speakSentence(text, index, true);
+            }
+          }, 450);
         } else {
           setPlayingIndex(null);
         }
       },
-      onError: () => setPlayingIndex(null),
+      onError: () => {
+        clearLoopTimer();
+        setPlayingIndex(null);
+      },
     });
   };
 
   const stopAudio = () => {
+    clearLoopTimer();
+    loopSentenceIndexRef.current = null;
     stopNativeAudio();
     setPlayingIndex(null);
     setLoopSentenceIndex(null);
@@ -141,6 +176,9 @@ export default function SmartListeningLabPage() {
 
   const playFullTrack = () => {
     if (!selectedTrack) return;
+    clearLoopTimer();
+    loopSentenceIndexRef.current = null;
+    setLoopSentenceIndex(null);
     const fullText = selectedTrack.sentences
       .map((s) => s.text_target)
       .join(" ");
@@ -158,6 +196,8 @@ export default function SmartListeningLabPage() {
       });
       setDiagnosticResult(res);
       await refreshUser();
+    } catch (err) {
+      setGenerateError((err as Error).message || "Không thể nộp bài nghe. Vui lòng thử lại.");
     } finally {
       setSubmitting(false);
     }
@@ -183,6 +223,18 @@ export default function SmartListeningLabPage() {
       <div className="p-4 sm:p-6 space-y-4">
         <div className="h-16 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 animate-pulse" />
         <div className="h-96 rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="max-w-7xl mx-auto p-4 sm:p-6">
+        <ErrorBanner
+          title="Không thể tải bài luyện nghe"
+          message={error}
+          onRetry={() => void loadTracks()}
+        />
       </div>
     );
   }
@@ -238,31 +290,26 @@ export default function SmartListeningLabPage() {
             type="button"
             disabled={generatingNewTrack}
             onClick={handleGenerateNewExercise}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition bg-[#F0FDF4] dark:bg-teal-950/60 text-[#0F766E] dark:text-teal-300 border border-[#0F766E]/40 hover:bg-[#CCFBF1] disabled:opacity-50 shadow-none shrink-0"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md text-xs font-bold transition bg-[#F0FDF4] dark:bg-teal-950/60 text-[#0F766E] dark:text-teal-300 border border-[#0F766E]/40 hover:bg-[#CCFBF1] disabled:opacity-50 shadow-none shrink-0"
             title="Tự động tạo một bài luyện nghe mới với hội thoại và câu hỏi khác biệt"
           >
             {generatingNewTrack ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
             ) : (
-              <Sparkles className="w-3.5 h-3.5" />
+              <PlusCircle className="w-3.5 h-3.5" />
             )}
             <span>{generatingNewTrack ? "Đang tạo bài mới..." : "Luyện tập tiếp (New Exercise)"}</span>
           </button>
         </div>
-
-        {generateError && (
-          <div className="flex items-center justify-between p-3 rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300">
-            <span>{generateError}</span>
-            <button
-              type="button"
-              onClick={handleGenerateNewExercise}
-              className="font-bold underline ml-2"
-            >
-              Thử lại
-            </button>
-          </div>
-        )}
       </div>
+
+      {generateError && (
+        <ErrorBanner
+          title="Không thể tạo bài luyện nghe mới (AI)"
+          message={generateError}
+          onRetry={() => void handleGenerateNewExercise()}
+        />
+      )}
 
       {selectedTrack && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -272,9 +319,12 @@ export default function SmartListeningLabPage() {
             <div className="rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 space-y-4 shadow-none">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <span className="text-xs font-bold text-[#0F766E] dark:text-teal-400 uppercase tracking-wider">
-                    {selectedTrack.category}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-[#0F766E] dark:text-teal-400 uppercase tracking-wider">
+                      {selectedTrack.category}
+                    </span>
+                    <GenerationMetaBadge meta={selectedTrack.generation_meta} />
+                  </div>
                   <h2 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mt-0.5">
                     {selectedTrack.title}
                   </h2>
@@ -437,6 +487,8 @@ export default function SmartListeningLabPage() {
                           <button
                             type="button"
                             onClick={() => {
+                              clearLoopTimer();
+                              loopSentenceIndexRef.current = null;
                               setLoopSentenceIndex(null);
                               speakSentence(seg.text_target, seg.index, false);
                             }}
@@ -452,6 +504,8 @@ export default function SmartListeningLabPage() {
                               if (isLoopingThis) {
                                 stopAudio();
                               } else {
+                                clearLoopTimer();
+                                loopSentenceIndexRef.current = seg.index;
                                 setLoopSentenceIndex(seg.index);
                                 speakSentence(seg.text_target, seg.index, true);
                               }
@@ -720,7 +774,7 @@ export default function SmartListeningLabPage() {
                     type="button"
                     disabled={generatingNewTrack}
                     onClick={handleGenerateNewExercise}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white transition shadow-none disabled:opacity-50 shrink-0"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[#0F766E] hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white transition shadow-none disabled:opacity-50 shrink-0"
                   >
                     {generatingNewTrack ? (
                       <>
@@ -729,12 +783,20 @@ export default function SmartListeningLabPage() {
                       </>
                     ) : (
                       <>
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <PlusCircle className="w-3.5 h-3.5" />
                         <span>Luyện tập tiếp (New Exercise)</span>
                       </>
                     )}
                   </button>
                 </div>
+
+                {generateError && (
+                  <ErrorBanner
+                    title="Không thể tạo bài luyện nghe mới (AI)"
+                    message={generateError}
+                    onRetry={() => void handleGenerateNewExercise()}
+                  />
+                )}
               </div>
             )}
           </div>

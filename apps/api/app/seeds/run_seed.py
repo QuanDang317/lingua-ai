@@ -10,6 +10,7 @@ from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.security import hash_password
 from app.models.curriculum import Course, LearningPath, Lesson, ProficiencyLevel
 from app.models.exam import ExamModule, MockTest
+from app.models.generated_exercise import GeneratedExercise  # noqa: F401
 from app.models.progress import LearningMistake, LearningProgress, SkillAssessment
 from app.models.user import Language, User, UserProfile
 from app.models.vocabulary import UserVocabulary

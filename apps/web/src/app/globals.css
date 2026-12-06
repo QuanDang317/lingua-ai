@@ -17,8 +17,9 @@
 }
 
 @layer utilities {
+  .font-chinese,
   .font-hanzi {
-    font-family: "Noto Serif SC", "Songti SC", "Source Han Serif SC", "PingFang SC", "Microsoft YaHei", serif;
+    font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   }
   .font-ipa {
     font-family: "Inter", "Segoe UI", "Lucida Sans Unicode", "DejaVu Sans", sans-serif;

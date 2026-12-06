@@ -1,77 +1,136 @@
-# LinguaAI — Adaptive Language Learning & FSRS v4.5 Exam Platform (English & Mandarin)
+# LinguaAI — Bilingual Adaptive Language Learning & Cascaded AI Voice Tutor
 
-LinguaAI is a bilingual (**English** & **Mandarin Chinese**) adaptive learning monorepo built with **FastAPI**, **SQLAlchemy 2.0**, **PostgreSQL / SQLite**, **Redis**, and **Next.js 14 (TypeScript)**. It combines an FSRS v4.5 spaced-repetition scheduler, 6-axis diagnostic analytics, open curriculum roadmaps with gatekeeper assessments, mock exam simulators (TOEIC, IELTS, HSK 3.0 / 2.0), and a text-heuristic speaking practice studio.
+**LinguaAI** is a full-stack bilingual (**English** & **Mandarin Chinese**) adaptive learning monorepo built with **Next.js 14 (TypeScript)**, **FastAPI (Async Python 3.12)**, **SQLAlchemy 2.0**, **PostgreSQL / Async SQLite**, **Redis**, and **Google Gemini (`gemini-3.5-flash-lite`)**.
 
-> Vietnamese documentation from earlier project milestones is preserved in [`README.vi.md`](./README.vi.md).
+It pairs an **FSRS v4.5** spaced-repetition engine, an open curriculum roadmap with `>= 80%` gatekeeper assessments, dynamic AI exercise generation across all 4 skills, a structured mistake memory ledger, and an online cascaded real-time voice tutor—while strictly enforcing honest capability boundaries (zero fake scores, zero hardcoded dashboard series, and explicit `UNSUPPORTED` disclosures where acoustic DSP or native audio models are unavailable).
+
+> **Documentation Suite:** [Tiếng Việt (`README.vi.md`)](./README.vi.md) • [Engineering Case Study (`CASE_STUDY.md`)](./CASE_STUDY.md) • [System Architecture & Worklog (`ARCHITECTURE_AND_WORKLOG.md`)](./ARCHITECTURE_AND_WORKLOG.md)
 
 ---
 
-## Architecture
+## System Architecture
 
 ```mermaid
 flowchart LR
-    Browser["Next.js 14 Frontend (App Router)<br/>In-Memory Token + HttpOnly Cookies<br/>Web Speech API (Client Audio)"]
-    API["FastAPI Backend (/api/v1)<br/>JWT Auth, Rate Limiter, REST + WebSocket"]
-    Services["Core Learning Engines<br/>FSRS v4.5 • Gatekeeper & Remediation<br/>Exam Simulators • Text-Heuristic Practice"]
-    DB["PostgreSQL 16 (Prod) / Async SQLite (Dev)"]
-    Cache["Redis 7 / In-Memory Fallback"]
-    LLM["Optional Gemini / OpenAI API"]
+    subgraph Client["Next.js 14 Web Client (Warm Paper UI)"]
+        UI["15 App Router Routes<br/>Dashboard • Roadmap • 4 Skills • FSRS • Exams • Analytics"]
+        Audio["Web Audio & Speech<br/>getUserMedia + AudioContext AnalyserNode VAD<br/>Browser SpeechRecognition & speechSynthesis"]
+    end
 
-    Browser -- "REST (Cookie + Bearer)" --> API
-    Browser -- "WS (Sec-WebSocket-Protocol / Cookie)" --> API
-    API --> Services
-    Services --> DB
-    Services --> Cache
-    Services -. "Optional if API key set" .-> LLM
+    subgraph API["FastAPI Async API (/api/v1)"]
+        Sec["Security & Middleware<br/>bcrypt (12) • HS256 JWT (type-checked)<br/>CSRF Origin Check • Sliding-Window Rate Limit"]
+        WS["Voice WebSocket Gateway<br/>Origin CSWSH Check • Subprotocol/Cookie Auth<br/>asyncio.Event Safe Barge-in"]
+        Engines["Domain Services<br/>FSRS v4.5 DSR • Open Roadmap & Gatekeeper<br/>Dynamic AI Generator (SHA-256 Dedup + Quota)"]
+    end
+
+    subgraph Data["Persistence & External AI"]
+        DB[("PostgreSQL 16 / Async SQLite<br/>24 ORM Tables • Alembic 0001–0002")]
+        Cache[("Redis 7 / In-Memory Fallback<br/>AI Cache • Daily Quota • Rate Limit")]
+        Gemini["Google Gemini API<br/>gemini-3.5-flash-lite (x-goog-api-key)"]
+    end
+
+    subgraph Unsupported["Explicitly UNSUPPORTED Boundaries"]
+        NoLive["No Gemini Live (0 bidiGenerateContent models)<br/>No Acoustic Phoneme/Tone DSP (score: null)<br/>No Server TTS (/api/v1/voice/tts -> HTTP 501)<br/>No Auto Hanzi Stroke-Order Grading"]
+    end
+
+    UI -- "REST + HttpOnly Cookies / Bearer" --> Sec
+    Audio -- "WS JSON + Interim Transcripts" --> WS
+    Sec --> Engines
+    WS --> Engines
+    Engines --> DB
+    Engines --> Cache
+    Engines -- "generateContent (Structured JSON)" --> Gemini
+    WS -. "Honest Boundary" .-> Unsupported
 ```
 
 ---
 
-## Honest Feature Matrix
+## Verified Capabilities Matrix (REAL vs. UNSUPPORTED)
 
-| Module | Status | Implementation Notes |
+### REAL (Implemented & Verified)
+
+| Module | Verified Scope & Technical Behavior |
+| :--- | :--- |
+| **Dual-Language Curriculum & Open Roadmap** | **English** (CEFR A1–C2, IELTS Academic, TOEIC L&R) and **Mandarin Chinese** (Pinyin, HSK 3.0 L1–L9 with HSK 2.0 cross-reference, HSKK Basic & Intermediate speaking mocks). **12 courses, 18 playable lessons** across all levels on an **open unlocked roadmap** (zero hard-locked lessons) with `>= 80%` gatekeeper mastery tracking. |
+| **Dynamic AI Exercise Generation (4 Skills)** | Powered by `gemini-3.5-flash-lite` (`x-goog-api-key` header) for **Listening, Speaking, Reading, Writing** plus **Gemini Writing Evaluation**. Enforces Pydantic v2 structured output, domain/Hanzi/MCQ answer verification, SHA-256 duplicate prevention, DB persistence in `generated_exercises`, Redis/memory caching, bounded retry, daily per-user quota, and honest HTTP `503`/`429` errors with zero fake fallback. |
+| **Cascaded Real-Time Voice Tutor (Online-Only)** | Browser `getUserMedia` + `AudioContext` `AnalyserNode` RMS waveform/VAD -> Browser `SpeechRecognition` (`interimResults=true`, EN/ZH) -> FastAPI WebSocket (Origin CSWSH check, Bearer/subprotocol/cookie auth, `asyncio.Event` safe barge-in cancellation, exponential backoff auto-reconnect) -> Gemini `gemini-3.5-flash-lite` with **Active Memory Injection** from real `LearningMistake` records -> Browser `speechSynthesis` (`onstart`/`onend`/`onerror` lifecycle + barge-in interruption + live p50/p95 & first-audio latency HUD). |
+| **FSRS v4.5 & Honest Analytics** | 17-weight DSR algorithm (`R = (1 + t / (9 * S))^-1`), live time-decayed retention (`now - last_reviewed_at`), `LearningMistake` ledger, weak-area recommendations, and honest zero-state Dashboard & Analytics (zero hardcoded fake weekly series, badges, or fallback scores). |
+| **Security & Production Hardening** | `bcrypt` (12 rounds), HS256 JWT with `type` separation (`access` vs `refresh`), refresh token rotation & DB revocation (`revoked_tokens`), dev-only `/auth/demo-login`, CSRF `Origin`/`Referer` enforcement for cookie-authenticated mutations, `Strict-Transport-Security` outside development, Redis-ready sliding-window rate limiting (`/login`, `/register`, `/refresh`, AI generate, WS connect), Alembic migration `0002_add_generated_exercises`, non-root multi-stage Dockerfiles + `HEALTHCHECK`, and GitHub Actions CI. |
+
+### UNSUPPORTED (Explicitly Disclosed)
+
+| Capability | Current Status & Verified Reason |
+| :--- | :--- |
+| **Gemini Live Native Bidirectional Audio (`bidiGenerateContent`)** | **UNSUPPORTED.** Live API probe verified `0` `bidiGenerateContent` models available on `v1beta`/`v1alpha` for the active API key; cascaded browser STT + Gemini LLM + browser TTS pipeline is used instead. |
+| **Phoneme / Tone-Level Acoustic Pronunciation Scoring** | **UNSUPPORTED.** Returns `overall_score: null`, `tone_accuracy_score: null`, `acoustic_dsp_available: false`, `pronunciation_scoring_status: "UNSUPPORTED"`. Requires a labeled phoneme/tone corpus and forced-alignment/GOP acoustic model. |
+| **Server-Side Neural TTS** | **UNSUPPORTED.** `/api/v1/voice/tts` and `/api/tts` return honest HTTP `501 Not Implemented` (`status: "experimental_stub"`) with zero unofficial Google Translate scraping. |
+| **Automated Hanzi Stroke-Order Verification** | **UNSUPPORTED.** The Writing canvas currently counts user strokes and displays reference guides (`stroke_order_guide`) rather than grading directional stroke sequence. |
+| **Offline AI / Offline Voice Tutor** | **UNSUPPORTED.** Requires online browser speech services and Gemini API connectivity. |
+| **IELTS General Training & TOEIC Writing** | **UNSUPPORTED.** Exam center supports IELTS Academic, TOEIC L&R, HSK 3.0 / 2.0, and HSKK mocks only. |
+| **Docker Compose Live Runtime Smoke Test** | **BLOCKED locally.** `docker compose config -q` schema/syntax validation **PASSED**, but live container startup could not execute because the local Docker Desktop engine (`//./pipe/dockerDesktopLinuxEngine`) was not running. |
+
+---
+
+## Real Verified Benchmarks & Test Results
+
+All measurements below were recorded directly against live `gemini-3.5-flash-lite` calls and the project's automated test suites—no estimates or extrapolated numbers.
+
+### 1. Dynamic AI Exercise Generation (`gemini-3.5-flash-lite`, HTTP 200)
+
+| Skill & Language | End-to-End Latency | Prompt Tokens | Completion Tokens | Total Tokens |
+| :--- | :---: | :---: | :---: | :---: |
+| **Listening (EN)** | `5190.6 ms` | `341` | `1407` | `1748` |
+| **Speaking (ZH)** | `3109.0 ms` | `330` | `824` | `1154` |
+| **Reading (EN)** | `3815.9 ms` | `282` | `1293` | `1575` |
+| **Writing (ZH)** | `2613.0 ms` | `265` | `486` | `751` |
+
+### 2. Cascaded Voice Tutor Turn Latency (`n=6` live turns: 3 EN + 3 ZH)
+
+| Metric | Measured Value | Notes |
+| :--- | :---: | :--- |
+| **LLM Latency (p50 / p95)** | `2054.3 ms` / `2633.6 ms` | Live `gemini-3.5-flash-lite` structured turn |
+| **Server Total Latency (p50 / p95)** | `2060.3 ms` / `2639.7 ms` | ~`6 ms` FastAPI + DB/mistake-ledger overhead |
+| **Tokens per Turn** | `1133.7` avg (`977`–`1274`) | Includes Active Mistake Memory + 6-turn window |
+| **Pronunciation Scoring Status** | `UNSUPPORTED` (6/6 turns) | Grammar & semantic coaching layers active |
+
+### 3. Automated Verification Matrix
+
+| Check | Command | Verified Result |
 | :--- | :--- | :--- |
-| **Auth & Session Security** | Implemented & Tested | Bcrypt password hashing, JWT (`access` / `refresh` claim checks), production `JWT_SECRET_KEY` validation (`>= 32` chars), dev-only `/auth/demo-login`, login rate limiter (`429`), DB-backed refresh-token `jti` rotation & logout revocation (`revoked_tokens`), HttpOnly cookies + in-memory access token. |
-| **Open Roadmap & Gatekeeper Assessment** | Implemented & Tested | All seeded English (CEFR A1–C2) and Mandarin (Pinyin, HSK 3.0 / 2.0) lessons are directly accessible on `/roadmap` and submittable; `>= 80%` unlocks next milestone progress while `< 80%` records mistakes and triggers targeted remediation drills. |
-| **FSRS v4.5 Spaced Repetition (`/vocabulary`)** | Implemented & Tested | 17-weight DSR scheduler (`compute_retrievability`, `compute_next_fsrs_parameters`), review logs, and per-user due queues. |
-| **Listening, Reading & Writing Lab** | Implemented & Tested | Dictation & comprehension tracks, Chinese compound word segmentation, Hanzi stroke practice canvas, sentence reordering, and rubric-based writing evaluation (with optional Gemini API enhancement). |
-| **Exam Preparation Center (`/exams`)** | Implemented & Tested | Timed TOEIC (`10–990`), IELTS Academic (`1.0–9.0`), HSK 3.0 (`300`), and HSK 2.0 (`300`) mock tests with cross-reference mapping and persistent `ExamAttempt` history. |
-| **Adaptive Hub & Mistake Ledger (`/analytics`)** | Implemented & Tested | 6-axis skill radar, multi-skill placement test, structured `learning_mistakes` tracking, and targeted remediation sessions. |
-| **Dictionary & Phrase Lookup (`/dictionary`)** | Implemented & Tested | Local SQLite/Postgres vocabulary search, curated sentence map, and token breakdown (`ENABLE_UNOFFICIAL_TRANSLATE_FALLBACK` disabled by default). |
-| **Speaking Practice Studio (`/speaking`)** | Text-Heuristic Mode | Conversational WebSocket / REST turn engine with implicit grammar recasting and deterministic text-rule feedback (`assessment_mode: "text_heuristic_practice"`, `acoustic_dsp_available: false`). Browser microphone input uses client-side Web Speech API if supported by the browser. |
-| **Server-Side Acoustic DSP / Neural TTS / Whisper STT** | Experimental Stub / Roadmap | No Whisper STT, F0 pitch contour DSP, or server neural TTS is bundled. `/api/v1/voice/tts` and `/api/tts` return `501 Not Implemented`; `/api/v1/voice/pronunciation-status` returns `status: "experimental_stub"` with `overall_score: null`. |
+| **Backend Unit & Integration (`pytest`)** | `cd apps/api && pytest -v` | **`39 passed`** (20 baseline + 19 Phase 1–4 tests, isolated `:memory:` DB) |
+| **Backend Master E2E Script** | `cd apps/api && python -m tests.run_all_e2e` | **`46/46 checks passed`** (Phases 1–6) |
+| **Frontend Typecheck & Production Build** | `cd apps/web && npx tsc --noEmit && npm run build` | **`0` TypeScript errors**, **`15/15` routes** built |
+| **Playwright Browser E2E** | `cd apps/web && npx playwright test` | **`9 passed, 1 skipped`** (mobile-only on desktop), **`0 failed`** (`linguaai_dev.db` SHA-256 untouched) |
+| **Alembic Migration Round-Trip** | `alembic upgrade head -> downgrade -1 -> upgrade head` | **PASS** (covers `0001` & `0002_add_generated_exercises`) |
+| **Docker Compose Validation** | `docker compose config -q` | **PASS** (live runtime smoke test **BLOCKED** — Docker Desktop daemon stopped) |
 
 ---
 
-## Security Hardening Summary
+## Visual Walkthrough (Playwright Verified Captures)
 
-- **Startup Secret Enforcement:** Non-development environments (`APP_ENV != "development"`) reject default, weak, or `< 32`-character `JWT_SECRET_KEY` values at startup.
-- **Dev-Only Demo Login:** `POST /api/v1/auth/demo-login` returns `403 Forbidden` whenever `APP_ENV != "development"`.
-- **Rate Limiting & Token Revocation:** `POST /api/v1/auth/login` enforces a bounded sliding-window rate limiter (`429 Too Many Requests` + `Retry-After`). Refresh tokens use single-use rotation and `POST /api/v1/auth/logout` persists revoked `jti` claims in `revoked_tokens`.
-- **WebSocket Authentication & Ownership:** `/api/v1/voice/ws/{conversation_id}` rejects URL `?token=` query strings, rejects refresh tokens (`type != "access"`), and verifies both user identity and `AIConversation.user_id` ownership **before** calling `websocket.accept()`. Credentials are sent via `Sec-WebSocket-Protocol` (`["bearer", token]`), `Authorization` header, or HttpOnly cookie.
-- **No `localStorage` JWT Persistence:** The Next.js client keeps access tokens in module memory only and sends HttpOnly cookies (`credentials: "include"`).
+Captured during Playwright E2E execution across desktop (`1440x900`) and mobile (`390x844`) viewports:
 
----
-
-## Known Limitations
-
-- **Single-Process Rate Limiter:** The login sliding-window rate limiter is stored in bounded process memory; multi-worker deployments should back it with shared Redis `INCR`/`EXPIRE` counters.
-- **Cookie CSRF Scope:** Browser sessions rely on `SameSite=Lax` HttpOnly cookies and an explicit CORS origin allowlist (`FRONTEND_URL`) rather than a separate double-submit CSRF token; cross-site top-level state-changing requests are not used.
-- **Speech Recognition & Audio Playback:** Client audio uses the browser's `SpeechRecognition` and `speechSynthesis` APIs, which depend on browser/OS voice packs and microphone permissions.
-- **Local Dev Seed Credentials:** In `APP_ENV=development`, `ensure_database_seeded()` creates a demo account (`learner@lingua.ai` / `LinguaAI@2026`). Do not run development seed defaults unchanged in public production deployments.
+| Dashboard (Honest Zero-State & Radar) | Open Learning Roadmap (EN / ZH) |
+| :---: | :---: |
+| ![Dashboard Desktop](docs/screenshots/dashboard-desktop.png) | ![Roadmap Desktop](docs/screenshots/roadmap-desktop.png) |
+| **Dynamic AI Reading Lab** | **Voice Studio (Cascaded Pipeline & Disclosure)** |
+| ![Reading Desktop](docs/screenshots/reading-desktop.png) | ![Voice Studio Desktop](docs/screenshots/voice-studio-desktop.png) |
+| **Adaptive Analytics & Mistake Ledger** | **Responsive Mobile Drawer (`390x844`)** |
+| ![Analytics Desktop](docs/screenshots/analytics-desktop.png) | ![Mobile Drawer](docs/screenshots/mobile-drawer.png) |
 
 ---
 
-## Local & Docker Setup
+## Quickstart & Testing
 
-### 1. Environment Configuration
+### 1. Environment Setup
 
 ```bash
 cp .env.example .env
-# In production (APP_ENV=production), set a strong >= 32-char JWT_SECRET_KEY.
+# Set GEMINI_API_KEY for live dynamic exercise generation and Voice Tutor turns.
+# For non-development environments (APP_ENV != development), set a >= 32-char JWT_SECRET_KEY.
 ```
 
-### 2. Local Development
+### 2. Local Development (Backend & Frontend)
 
 **Backend (`apps/api`):**
 ```bash
@@ -79,6 +138,7 @@ cd apps/api
 python -m venv .venv
 # Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -89,32 +149,35 @@ npm ci
 npm run dev
 ```
 
-### 3. Production Docker Compose
+*(On Windows, [`start.bat`](./start.bat) launches both services, [`stop.bat`](./stop.bat) stops them, and [`verify_all.bat`](./verify_all.bat) runs backend E2E + TypeScript checks. In `APP_ENV=development`, `ensure_database_seeded()` provisions the local dev account `learner@lingua.ai` / `LinguaAI@2026`.)*
+
+### 3. Docker Compose (Production-Oriented Config)
 
 ```bash
-# Ensure .env has APP_ENV=production and a strong JWT_SECRET_KEY (>= 32 chars)
+# Requires Docker Engine running and strong POSTGRES_PASSWORD + JWT_SECRET_KEY in .env
+docker compose config -q
 docker compose up --build
 ```
-The frontend image (`apps/web/Dockerfile`) builds a production Next.js bundle (`npm run build`) and serves it with `npm run start`.
 
----
-
-## Testing
-
-All backend tests run strictly against an isolated in-memory SQLite database (`sqlite+aiosqlite:///:memory:`) and never modify `linguaai_dev.db`.
+### 4. Running Verification Suites
 
 ```bash
-# Backend pytest suite (Phases 1-6 E2E + Open Roadmap + Security Hardening)
+# Backend pytest suite (isolated sqlite+aiosqlite:///:memory:)
 cd apps/api
 pytest -v
+python -m tests.run_all_e2e
 
-# Frontend TypeScript check & production build
+# Frontend typecheck, build, and Playwright E2E
 cd apps/web
 npx tsc --noEmit
 npm run build
+npx playwright test
 ```
 
-Optional vocabulary ingestion CLI (no hardcoded user paths):
-```bash
-python apps/api/scripts/ingest_real_materials.py --toeic-pdf /path/to/toeic.pdf
-```
+---
+
+## Further Reading
+
+- **[`CASE_STUDY.md`](./CASE_STUDY.md)** — Deep technical write-up on open roadmap consistency, FSRS v4.5 retention decay, Gemini structured generation & SHA-256 deduplication, the SQLAlchemy pool cancellation fix during WebSocket barge-in, security hardening, and exact limitations.
+- **[`ARCHITECTURE_AND_WORKLOG.md`](./ARCHITECTURE_AND_WORKLOG.md)** — Synchronized system architecture (24 ORM tables, AI adapter interfaces, directory tree) and Phases 0–6 engineering worklog.
+- **[`README.vi.md`](./README.vi.md)** — Vietnamese edition of this portfolio README.

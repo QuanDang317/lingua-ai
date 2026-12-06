@@ -5,18 +5,14 @@ Generates diverse, level-appropriate dialogues, dictation blanks & acoustic comp
 
 from __future__ import annotations
 
-import random
 import uuid
 
-from app.schemas.skills import (
-    ListeningDictationBlank,
-    ListeningQuizQuestion,
-    ListeningSentenceSegment,
-    ListeningTrackItem,
-)
-from app.services.skills_service import LISTENING_CATALOG
+from sqlalchemy.ext.asyncio import AsyncSession
 
-# Curated pool of high-quality, level-graded listening exercises
+from app.schemas.skills import ListeningTrackItem
+from app.services.exercise_generator_service import generate_listening_exercise
+
+# Retained only as reference type import; dynamic generation delegates exclusively to Gemini.
 DYNAMIC_LISTENING_POOLS: dict[str, list[dict]] = {
     "en": [
         {
@@ -570,90 +566,22 @@ DYNAMIC_LISTENING_POOLS: dict[str, list[dict]] = {
 }
 
 
-def generate_dynamic_listening_track(
+async def generate_dynamic_listening_track(
+    db: AsyncSession,
+    user_id: uuid.UUID,
     language_code: str,
+    topic: str | None = None,
+    level_code: str | None = None,
     exclude_track_ids: list[str] | None = None,
+    force_new: bool = False,
 ) -> ListeningTrackItem:
-    """
-    Generate a diverse, brand-new listening track with dialogue segments,
-    dictation blanks, and quiz questions. Rotates dynamically and avoids recent tracks.
-    """
-    lang = "zh" if language_code == "zh" else "en"
-    pool = DYNAMIC_LISTENING_POOLS.get(lang, DYNAMIC_LISTENING_POOLS["en"])
-
-    # Avoid recent IDs if possible
-    excluded_set = set(exclude_track_ids or [])
-    candidate_pool = [t for t in pool if t.get("generated_id") not in excluded_set]
-    if not candidate_pool:
-        candidate_pool = pool
-
-    choice = random.choice(candidate_pool)
-    track_unique_id = f"gen-listen-{lang}-{uuid.uuid4().hex[:8]}"
-
-    # Build ListeningSentenceSegments
-    sentences: list[ListeningSentenceSegment] = []
-    for idx, s in enumerate(choice["sentences"]):
-        sentences.append(
-            ListeningSentenceSegment(
-                index=idx,
-                speaker=s["speaker"],
-                start_sec=s["start_sec"],
-                end_sec=s["end_sec"],
-                text_target=s["text_target"],
-                phonetic=s["phonetic"],
-                sino_vietnamese=s.get("sino_vietnamese"),
-                translation_vi=s["translation_vi"],
-                acoustic_note_vi=s.get("acoustic_note_vi", "Ngữ điệu tự nhiên bản xứ."),
-            )
-        )
-
-    # Build Dictation Blanks with unique IDs
-    dictation_blanks: list[ListeningDictationBlank] = []
-    for idx, b in enumerate(choice["dictation_blanks"]):
-        dictation_blanks.append(
-            ListeningDictationBlank(
-                blank_id=f"{track_unique_id}-b{idx+1}",
-                sentence_prefix=b["sentence_prefix"],
-                sentence_suffix=b["sentence_suffix"],
-                expected_word=b["expected_word"],
-                phonetic_hint=b["phonetic_hint"],
-                meaning_vi=b["meaning_vi"],
-                skill_tag=b["skill_tag"],
-                acoustic_reason_vi=b["acoustic_reason_vi"],
-            )
-        )
-
-    # Build Quiz Questions with unique IDs
-    quiz_questions: list[ListeningQuizQuestion] = []
-    for idx, q in enumerate(choice["quiz_questions"]):
-        quiz_questions.append(
-            ListeningQuizQuestion(
-                question_id=f"{track_unique_id}-q{idx+1}",
-                question_type=q["question_type"],
-                prompt=q["prompt"],
-                audio_focus_text=q.get("audio_focus_text"),
-                options=q["options"],
-                correct_answer=q["correct_answer"],
-                skill_tag=q["skill_tag"],
-                explanation_vi=q["explanation_vi"],
-            )
-        )
-
-    track_item = ListeningTrackItem(
-        track_id=track_unique_id,
-        language_code=lang,
-        level_code=choice.get("level_code", "B1" if lang == "en" else "HSK 3"),
-        hsk2_equivalent=choice.get("hsk2_equivalent"),
-        category=choice["category"],
-        title=choice["title"],
-        summary_vi=choice["summary_vi"],
-        duration_seconds=choice["duration_seconds"],
-        sentences=sentences,
-        dictation_blanks=dictation_blanks,
-        quiz_questions=quiz_questions,
-        key_vocabulary=choice.get("key_vocabulary", []),
+    """Delegate dynamic listening track generation to Gemini + DB persistence."""
+    return await generate_listening_exercise(
+        db=db,
+        user_id=user_id,
+        language_code=language_code,
+        topic=topic,
+        level_code=level_code,
+        exclude_ids=exclude_track_ids,
+        force_new=force_new,
     )
-
-    # Automatically register into LISTENING_CATALOG so evaluation works seamlessly!
-    LISTENING_CATALOG.insert(0, track_item)
-    return track_item

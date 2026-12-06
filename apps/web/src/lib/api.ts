@@ -6,6 +6,7 @@ import {
   ExamCenterOverviewResponse,
   FSRSDeckOverviewResponse,
   GenerateRemediationResponse,
+  GenerationMeta,
   LanguageCode,
   LessonDetail,
   ListeningTrackItem,
@@ -30,7 +31,10 @@ import {
   VoiceScenarioPreset,
   VoiceSessionDetail,
   WritingCatalogResponse,
+  WritingTaskPrompt,
 } from "@/types";
+
+export type { GenerationMeta };
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
@@ -46,6 +50,50 @@ export function getAccessToken(): string | null {
 
 export function setAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
+}
+
+function extractErrorMessage(errJson: unknown, status: number): string {
+  if (errJson && typeof errJson === "object") {
+    const record = errJson as Record<string, unknown>;
+    const detail = record.detail;
+    if (typeof detail === "string" && detail.trim()) {
+      return detail;
+    }
+    if (detail && typeof detail === "object" && !Array.isArray(detail)) {
+      const detailObj = detail as Record<string, unknown>;
+      if (typeof detailObj.message === "string" && detailObj.message.trim()) {
+        return detailObj.message;
+      }
+      if (typeof detailObj.error === "string" && detailObj.error.trim()) {
+        return detailObj.error;
+      }
+    }
+    if (Array.isArray(detail) && detail.length > 0) {
+      const msgs = detail
+        .map((item) =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).msg === "string"
+            ? ((item as Record<string, unknown>).msg as string)
+            : null
+        )
+        .filter((msg): msg is string => Boolean(msg));
+      if (msgs.length > 0) return msgs.join("; ");
+    }
+    if (typeof record.message === "string" && record.message.trim()) {
+      return record.message;
+    }
+    if (detail !== undefined) {
+      return JSON.stringify(detail);
+    }
+  }
+  if (status === 429) {
+    return "Hạn mức AI đã tạm hết (429). Vui lòng đợi một lát rồi thử lại.";
+  }
+  if (status === 503) {
+    return "Dịch vụ AI tạo bài tạm thời không khả dụng (503). Vui lòng thử lại sau.";
+  }
+  return `HTTP ${status}`;
 }
 
 async function apiFetch<T>(
@@ -69,19 +117,16 @@ async function apiFetch<T>(
   });
 
   if (!res.ok) {
-    let errorDetail = `HTTP ${res.status}`;
+    let errorDetail = extractErrorMessage(null, res.status);
     try {
       const errJson = await res.json();
-      if (errJson?.detail) {
-        errorDetail =
-          typeof errJson.detail === "string"
-            ? errJson.detail
-            : JSON.stringify(errJson.detail);
-      }
+      errorDetail = extractErrorMessage(errJson, res.status);
     } catch {
       // ignore json parse error
     }
-    throw new Error(errorDetail);
+    const err = new Error(errorDetail) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
   }
 
   return res.json() as Promise<T>;
@@ -277,17 +322,32 @@ export const apiClient = {
   },
 
   async generateSpeakingScenario(
-    language_code: LanguageCode,
+    payloadOrLang:
+      | string
+      | {
+          language_code: string;
+          mode?: VoiceModeType;
+          level?: string;
+          topic?: string;
+          exclude_ids?: string[];
+        },
     mode?: VoiceModeType,
     exclude_ids?: string[]
   ): Promise<VoiceScenarioPreset> {
+    const body =
+      typeof payloadOrLang === "string"
+        ? {
+            language_code: payloadOrLang,
+            mode,
+            exclude_ids: exclude_ids || [],
+          }
+        : {
+            ...payloadOrLang,
+            exclude_ids: payloadOrLang.exclude_ids || [],
+          };
     return apiFetch<VoiceScenarioPreset>("/voice/generate-scenario", {
       method: "POST",
-      body: JSON.stringify({
-        language_code,
-        mode,
-        exclude_ids: exclude_ids || [],
-      }),
+      body: JSON.stringify(body),
     });
   },
 
@@ -297,15 +357,29 @@ export const apiClient = {
   },
 
   async generateListeningTrack(
-    language_code: LanguageCode,
+    payloadOrLang:
+      | string
+      | {
+          language_code: string;
+          level?: string;
+          topic?: string;
+          exclude_ids?: string[];
+        },
     exclude_ids?: string[]
   ): Promise<ListeningTrackItem> {
+    const body =
+      typeof payloadOrLang === "string"
+        ? {
+            language_code: payloadOrLang,
+            exclude_ids: exclude_ids || [],
+          }
+        : {
+            ...payloadOrLang,
+            exclude_ids: payloadOrLang.exclude_ids || [],
+          };
     return apiFetch<ListeningTrackItem>("/skills/listening/generate", {
       method: "POST",
-      body: JSON.stringify({
-        language_code,
-        exclude_ids: exclude_ids || [],
-      }),
+      body: JSON.stringify(body),
     });
   },
 
@@ -324,6 +398,21 @@ export const apiClient = {
     return apiFetch<ReadingPassageItem[]>(`/skills/reading/passages?lang=${lang}`);
   },
 
+  async generateReadingPassage(payload: {
+    language_code: string;
+    level?: string;
+    topic?: string;
+    exclude_ids?: string[];
+  }): Promise<ReadingPassageItem> {
+    return apiFetch<ReadingPassageItem>("/skills/reading/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        exclude_ids: payload.exclude_ids || [],
+      }),
+    });
+  },
+
   async submitReadingQuiz(payload: {
     passage_id: string;
     answers: Record<string, string>;
@@ -336,6 +425,21 @@ export const apiClient = {
 
   async getWritingCatalog(lang: LanguageCode): Promise<WritingCatalogResponse> {
     return apiFetch<WritingCatalogResponse>(`/skills/writing/catalog?lang=${lang}`);
+  },
+
+  async generateWritingPrompt(payload: {
+    language_code: string;
+    level?: string;
+    topic?: string;
+    exclude_ids?: string[];
+  }): Promise<WritingTaskPrompt> {
+    return apiFetch<WritingTaskPrompt>("/skills/writing/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        ...payload,
+        exclude_ids: payload.exclude_ids || [],
+      }),
+    });
   },
 
   async evaluateWritingSubmission(payload: {

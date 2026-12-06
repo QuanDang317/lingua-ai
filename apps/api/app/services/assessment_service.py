@@ -187,13 +187,14 @@ async def submit_and_evaluate_exercise(
             progress_map=progress_map,
         )
 
-        # Award XP and boost corresponding SkillAssessment score
+        # Update XP and blended SkillAssessment score reflecting actual performance
         await _reward_user_xp_and_skill_radar(
             db=db,
             user_id=user_id,
             language_code=lang_code,
             xp_delta=xp_awarded,
             skill_focus=exercise.skill_focus,
+            score_percent=score_percent,
         )
     else:
         new_status = "needs_remediation"
@@ -202,6 +203,16 @@ async def submit_and_evaluate_exercise(
                 prog.status = "needs_remediation"
             prog.best_score = max(prog.best_score, score_percent)
             prog.attempts_count += 1
+
+        # Update SkillAssessment honestly with actual score (no free positive points on failure)
+        await _reward_user_xp_and_skill_radar(
+            db=db,
+            user_id=user_id,
+            language_code=lang_code,
+            xp_delta=0,
+            skill_focus=exercise.skill_focus,
+            score_percent=score_percent,
+        )
 
         llm_provider = AIProviderFactory.get_llm_provider()
         remedial_payload = await llm_provider.generate_remedial_drills(
@@ -354,17 +365,27 @@ async def _unlock_next_sequential_lesson(
     return None, None
 
 
+def _blend_skill_score(current_score: float, actual_score: float) -> float:
+    """Blended moving update so SkillAssessment converges toward actual attempt scores without free positive points."""
+    clamped_actual = max(0.0, min(100.0, actual_score))
+    if current_score <= 0.0:
+        return round(clamped_actual, 1)
+    blended = current_score * 0.7 + clamped_actual * 0.3
+    return round(max(0.0, min(100.0, blended)), 1)
+
+
 async def _reward_user_xp_and_skill_radar(
     db: AsyncSession,
     user_id: uuid.UUID,
     language_code: str,
     xp_delta: int,
     skill_focus: str,
+    score_percent: float = 100.0,
 ) -> None:
     profile = (
         await db.execute(select(UserProfile).where(UserProfile.user_id == user_id))
     ).scalar_one_or_none()
-    if profile:
+    if profile and xp_delta > 0:
         profile.total_xp += xp_delta
         profile.today_studied_minutes = min(240, profile.today_studied_minutes + 10)
 
@@ -379,15 +400,15 @@ async def _reward_user_xp_and_skill_radar(
     if assessment:
         focus = skill_focus.lower()
         if "listen" in focus:
-            assessment.listening_score = min(100.0, round(assessment.listening_score + 2.5, 1))
+            assessment.listening_score = _blend_skill_score(assessment.listening_score, score_percent)
         elif "speak" in focus or "pronun" in focus:
-            assessment.speaking_score = min(100.0, round(assessment.speaking_score + 2.5, 1))
+            assessment.speaking_score = _blend_skill_score(assessment.speaking_score, score_percent)
         elif "read" in focus:
-            assessment.reading_score = min(100.0, round(assessment.reading_score + 2.5, 1))
+            assessment.reading_score = _blend_skill_score(assessment.reading_score, score_percent)
         elif "writ" in focus or "hanzi" in focus:
-            assessment.writing_score = min(100.0, round(assessment.writing_score + 2.5, 1))
+            assessment.writing_score = _blend_skill_score(assessment.writing_score, score_percent)
         elif "vocab" in focus:
-            assessment.vocabulary_score = min(100.0, round(assessment.vocabulary_score + 2.5, 1))
+            assessment.vocabulary_score = _blend_skill_score(assessment.vocabulary_score, score_percent)
         else:
-            assessment.grammar_score = min(100.0, round(assessment.grammar_score + 2.0, 1))
-            assessment.vocabulary_score = min(100.0, round(assessment.vocabulary_score + 1.5, 1))
+            assessment.grammar_score = _blend_skill_score(assessment.grammar_score, score_percent)
+            assessment.vocabulary_score = _blend_skill_score(assessment.vocabulary_score, score_percent)

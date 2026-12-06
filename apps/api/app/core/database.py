@@ -40,7 +40,7 @@ def resolve_database_url() -> tuple[str, str]:
     if settings.DATABASE_URL.startswith("postgresql"):
         if _can_connect_postgres(settings.DATABASE_URL):
             return settings.DATABASE_URL, "postgresql"
-        if settings.AUTO_FALLBACK_SQLITE:
+        if settings.AUTO_FALLBACK_SQLITE and settings.APP_ENV.strip().lower() == "development":
             logger.warning(
                 "PostgreSQL at %s is unreachable; falling back to local async SQLite (%s) for seamless execution.",
                 settings.DATABASE_URL,

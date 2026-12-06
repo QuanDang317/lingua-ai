@@ -56,24 +56,20 @@ async def ensure_user_progress_initialized(
     )
     ordered_lessons = (await db.execute(stmt)).all()
     created_new = False
-    has_any_unlocked = any(
-        p.status in ("unlocked", "in_progress", "completed", "needs_remediation")
-        for p in progress_map.values()
-    )
+    now_utc = datetime.now(timezone.utc)
 
-    for idx, (lesson, course, level, _path) in enumerate(ordered_lessons):
+    for lesson, course, level, _path in ordered_lessons:
         if lesson.id not in progress_map:
-            initial_status = "unlocked" if (idx == 0 and not has_any_unlocked) else "locked"
             prog = LearningProgress(
                 user_id=user_id,
                 language_code=language_code,
                 level_id=level.id,
                 course_id=course.id,
                 lesson_id=lesson.id,
-                status=initial_status,
+                status="unlocked",
                 best_score=0.0,
                 attempts_count=0,
-                unlocked_at=datetime.now(timezone.utc) if initial_status == "unlocked" else None,
+                unlocked_at=now_utc,
             )
             db.add(prog)
             progress_map[lesson.id] = prog
@@ -299,6 +295,13 @@ async def get_lesson_detail(
         for ex in lesson.exercises
     ]
 
+    raw_st = prog.status if prog else "unlocked"
+    lesson_status = (
+        raw_st
+        if raw_st in ("completed", "needs_remediation", "in_progress")
+        else "unlocked"
+    )
+
     return LessonDetailResponse(
         id=lesson.id,
         slug=lesson.slug,
@@ -316,7 +319,7 @@ async def get_lesson_detail(
         level_title=level.title,
         hsk2_equivalent=level.hsk2_equivalent,
         course_title=course.title,
-        status=prog.status if prog else "unlocked",
+        status=lesson_status,
         best_score=round(prog.best_score, 1) if prog else 0.0,
         contents=[
             LessonContentResponse.model_validate(c)

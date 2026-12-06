@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
   Volume2,
@@ -9,6 +9,8 @@ import {
   AlertCircle,
   Languages,
   Layers,
+  Loader2,
+  PlusCircle,
   Quote,
 } from "lucide-react";
 import { useApp } from "@/context/app-context";
@@ -20,6 +22,8 @@ import {
 } from "@/types";
 import { speakNativeAudio } from "@/lib/utils";
 import { IpaBadge } from "@/components/IpaBadge";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { GenerationMetaBadge } from "@/components/GenerationMetaBadge";
 
 export default function InteractiveReadingPage() {
   const { activeLanguage, refreshUser } = useApp();
@@ -27,6 +31,8 @@ export default function InteractiveReadingPage() {
   const [selectedPassage, setSelectedPassage] =
     useState<ReadingPassageItem | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Word Segmentation & Contextual Dictionary Popup State
   const [activeToken, setActiveToken] = useState<SegmentedWordToken | null>(
@@ -42,32 +48,72 @@ export default function InteractiveReadingPage() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [quizResult, setQuizResult] =
     useState<SubmitReadingQuizResponse | null>(null);
+  const [generatingPassage, setGeneratingPassage] = useState<boolean>(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let mounted = true;
+  const selectPassage = useCallback((passage: ReadingPassageItem) => {
+    setSelectedPassage(passage);
+    setAnswers({});
+    setQuizResult(null);
+    setActionError(null);
+    setGenerateError(null);
+    const firstWord = passage.segmented_tokens[0]?.find(
+      (t) => !t.is_punctuation
+    );
+    setActiveToken(firstWord ?? null);
+  }, []);
+
+  const loadPassages = useCallback(async () => {
     setLoading(true);
+    setError(null);
+    setActionError(null);
+    setGenerateError(null);
     setQuizResult(null);
     setActiveToken(null);
-    apiClient
-      .getReadingPassages(activeLanguage)
-      .then((res) => {
-        if (!mounted) return;
-        setPassages(res);
-        if (res.length > 0) {
-          setSelectedPassage(res[0]);
-          const firstWord = res[0].segmented_tokens[0]?.find(
-            (t) => !t.is_punctuation
-          );
-          if (firstWord) setActiveToken(firstWord);
-        }
-      })
-      .finally(() => {
-        if (mounted) setLoading(false);
+    try {
+      const res = await apiClient.getReadingPassages(activeLanguage);
+      setPassages(res);
+      if (res.length > 0) {
+        selectPassage(res[0]);
+      } else {
+        setSelectedPassage(null);
+      }
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải bài đọc hiểu.");
+    } finally {
+      setLoading(false);
+    }
+  }, [activeLanguage, selectPassage]);
+
+  useEffect(() => {
+    void loadPassages();
+  }, [loadPassages]);
+
+  const handleGenerateNewPassage = async () => {
+    setGeneratingPassage(true);
+    setGenerateError(null);
+    setActionError(null);
+    try {
+      const existingIds = passages.map((p) => p.passage_id);
+      const newPassage = await apiClient.generateReadingPassage({
+        language_code: activeLanguage,
+        exclude_ids: existingIds,
       });
-    return () => {
-      mounted = false;
-    };
-  }, [activeLanguage]);
+      setPassages((prev) => [
+        newPassage,
+        ...prev.filter((p) => p.passage_id !== newPassage.passage_id),
+      ]);
+      selectPassage(newPassage);
+    } catch (err) {
+      setGenerateError(
+        err instanceof Error && err.message
+          ? err.message
+          : "Không thể tạo bài đọc mới lúc này. Vui lòng thử lại."
+      );
+    } finally {
+      setGeneratingPassage(false);
+    }
+  };
 
   const speakText = (text: string) => {
     speakNativeAudio(text, activeLanguage);
@@ -76,6 +122,7 @@ export default function InteractiveReadingPage() {
   const handleSaveTokenToFSRS = async (token: SegmentedWordToken) => {
     if (!selectedPassage) return;
     setSavingTerm(true);
+    setActionError(null);
     try {
       const res = await apiClient.saveVoiceVocabToFSRS(activeLanguage, {
         term: token.token,
@@ -93,6 +140,8 @@ export default function InteractiveReadingPage() {
         [token.token]: res.status_message_vi,
       }));
       await refreshUser();
+    } catch (err) {
+      setActionError((err as Error).message || "Không thể lưu từ vựng.");
     } finally {
       setSavingTerm(false);
     }
@@ -101,6 +150,7 @@ export default function InteractiveReadingPage() {
   const handleSubmitQuiz = async () => {
     if (!selectedPassage) return;
     setSubmitting(true);
+    setActionError(null);
     try {
       const res = await apiClient.submitReadingQuiz({
         passage_id: selectedPassage.passage_id,
@@ -108,6 +158,8 @@ export default function InteractiveReadingPage() {
       });
       setQuizResult(res);
       await refreshUser();
+    } catch (err) {
+      setActionError((err as Error).message || "Không thể nộp bài đọc hiểu.");
     } finally {
       setSubmitting(false);
     }
@@ -122,10 +174,32 @@ export default function InteractiveReadingPage() {
     );
   }
 
+  if (error) {
+    return (
+      <div className="max-w-7xl mx-auto p-4 sm:p-6">
+        <ErrorBanner
+          title="Không thể tải bài Đọc hiểu"
+          message={error}
+          onRetry={() => void loadPassages()}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto space-y-5">
       {/* 4. Compact Toolbar Header (16px 20px padding, no bulky hero) */}
-      <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 shadow-none">
+      {actionError && (
+        <ErrorBanner title="Thao tác thất bại" message={actionError} />
+      )}
+      {generateError && (
+        <ErrorBanner
+          title="Không thể tạo bài đọc mới (AI)"
+          message={generateError}
+          onRetry={() => void handleGenerateNewPassage()}
+        />
+      )}
+      <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-5 py-4 space-y-3 shadow-none">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           {/* Title & Level Indicator */}
           <div>
@@ -144,8 +218,8 @@ export default function InteractiveReadingPage() {
             </p>
           </div>
 
-          {/* 4. Flat Toggle/Outline Buttons on the Same Row */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* 4. Flat Toggle/Outline Buttons + AI Generate Button on the Same Row */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowPhoneticAbove(!showPhoneticAbove)}
@@ -171,8 +245,53 @@ export default function InteractiveReadingPage() {
               <Languages className="w-3.5 h-3.5" />
               <span>Bản dịch tiếng Việt</span>
             </button>
+
+            <button
+              type="button"
+              disabled={generatingPassage}
+              onClick={() => void handleGenerateNewPassage()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-bold bg-[#0F766E] hover:bg-teal-800 text-white transition disabled:opacity-50"
+            >
+              {generatingPassage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <PlusCircle className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {generatingPassage ? "Đang tạo bài đọc..." : "Tạo bài đọc mới (AI)"}
+              </span>
+            </button>
           </div>
         </div>
+
+        {/* Passage Switcher Row */}
+        {passages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-stone-200/80 dark:border-slate-800">
+            <span className="text-[11px] font-semibold text-stone-500 dark:text-slate-400 mr-1">
+              Bài đọc ({passages.length}):
+            </span>
+            {passages.map((passage) => {
+              const isActive = selectedPassage?.passage_id === passage.passage_id;
+              return (
+                <button
+                  key={passage.passage_id}
+                  type="button"
+                  onClick={() => selectPassage(passage)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition ${
+                    isActive
+                      ? "bg-[#0F766E] text-white border-[#0F766E] font-semibold"
+                      : "bg-[#FAF9F5] dark:bg-slate-950 text-[#0F172A] dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-[#0F766E]"
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase opacity-80">
+                    {passage.level_code}
+                  </span>
+                  <span className="truncate max-w-[200px]">{passage.title}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {selectedPassage && (
@@ -183,9 +302,12 @@ export default function InteractiveReadingPage() {
               {/* Passage Title Bar */}
               <div className="flex flex-wrap items-start justify-between gap-3 border-b border-stone-200/90 dark:border-slate-800 pb-4">
                 <div>
-                  <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 uppercase tracking-wider">
-                    {selectedPassage.category} • {selectedPassage.level_code}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 uppercase tracking-wider">
+                      {selectedPassage.category} • {selectedPassage.level_code}
+                    </span>
+                    <GenerationMetaBadge meta={selectedPassage.generation_meta} />
+                  </div>
                   <h2 className="text-lg sm:text-xl font-bold font-hanzi text-slate-900 dark:text-white mt-1">
                     {selectedPassage.title}
                   </h2>
@@ -219,7 +341,7 @@ export default function InteractiveReadingPage() {
                           return (
                             <span
                               key={tIdx}
-                              className="text-lg sm:text-xl font-hanzi text-stone-400 px-0.5 select-none"
+                              className="text-xl font-chinese text-stone-400 px-0.5 select-none"
                             >
                               {tok.token}
                             </span>
@@ -252,7 +374,7 @@ export default function InteractiveReadingPage() {
                             <span
                               className={`${
                                 activeLanguage === "zh"
-                                  ? "text-lg sm:text-[1.25rem] font-hanzi font-medium tracking-wide"
+                                  ? "text-xl font-chinese font-medium tracking-wide"
                                   : "text-sm sm:text-base font-semibold"
                               } text-slate-900 dark:text-slate-100`}
                             >
@@ -386,6 +508,44 @@ export default function InteractiveReadingPage() {
                       <p className="text-stone-600 dark:text-slate-400">{fb.explanation_vi}</p>
                     </div>
                   ))}
+
+                  {/* Post-Submission AI Reading Generation Prompt */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-teal-200 dark:border-teal-800 bg-[#F0FDF4] dark:bg-teal-950/40">
+                    <div>
+                      <h4 className="text-xs font-bold text-[#0F766E] dark:text-teal-300">
+                        Hoàn thành bài đọc! Luyện tiếp với bài đọc mới?
+                      </h4>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                        Tạo bài đọc hiểu mới có tách từ, Pinyin/IPA và câu hỏi đọc hiểu không trùng lặp.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={generatingPassage}
+                      onClick={() => void handleGenerateNewPassage()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#0F766E] hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white transition disabled:opacity-50 shrink-0"
+                    >
+                      {generatingPassage ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span>Đang tạo bài đọc...</span>
+                        </>
+                      ) : (
+                        <>
+                          <PlusCircle className="w-3.5 h-3.5" />
+                          <span>Tạo bài đọc mới (AI)</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {generateError && (
+                    <ErrorBanner
+                      title="Không thể tạo bài đọc mới (AI)"
+                      message={generateError}
+                      onRetry={() => void handleGenerateNewPassage()}
+                    />
+                  )}
                 </div>
               )}
             </div>
@@ -394,7 +554,7 @@ export default function InteractiveReadingPage() {
           {/* Right 5 Columns: 5. Contextual Dictionary (Paper Dictionary Style, 32px token, No Green Outer Border) */}
           <div className="lg:col-span-5 space-y-5">
             <div className="rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 space-y-4 sticky top-20 shadow-none">
-              {/* Header - Replaced Sparkles with BookOpen */}
+              {/* Header */}
               <div className="flex items-center justify-between border-b border-stone-200/90 dark:border-slate-800 pb-3">
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-4 h-4 text-teal-700 dark:text-teal-400" />

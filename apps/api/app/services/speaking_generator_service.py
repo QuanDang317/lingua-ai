@@ -5,15 +5,12 @@ Generates diverse, level-appropriate speaking topics, cue cards & native convers
 
 from __future__ import annotations
 
-import random
 import uuid
 
-from app.schemas.voice import (
-    CueCardPrompt,
-    SampleUtteranceOption,
-    VoiceScenarioPreset,
-)
-from app.services.voice_service import VOICE_SCENARIO_PRESETS
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.schemas.voice import VoiceScenarioPreset
+from app.services.exercise_generator_service import generate_speaking_scenario
 
 DYNAMIC_SPEAKING_POOLS: dict[str, list[dict]] = {
     "en": [
@@ -174,70 +171,24 @@ DYNAMIC_SPEAKING_POOLS: dict[str, list[dict]] = {
 }
 
 
-def generate_dynamic_speaking_scenario(
+async def generate_dynamic_speaking_scenario(
+    db: AsyncSession,
+    user_id: uuid.UUID,
     language_code: str,
     target_mode: str | None = None,
+    topic: str | None = None,
+    level_code: str | None = None,
     exclude_scenario_ids: list[str] | None = None,
+    force_new: bool = False,
 ) -> VoiceScenarioPreset:
-    """
-    Generate a diverse, brand-new speaking practice topic with cue cards and native prompts.
-    Rotates dynamically through rich themes to prevent repetition.
-    """
-    lang = "zh" if language_code == "zh" else "en"
-    pool = DYNAMIC_SPEAKING_POOLS.get(lang, DYNAMIC_SPEAKING_POOLS["en"])
-
-    excluded_set = set(exclude_scenario_ids or [])
-    candidate_pool = [s for s in pool if s.get("generated_id") not in excluded_set]
-    if target_mode:
-        matched = [s for s in candidate_pool if s["mode"] == target_mode]
-        if matched:
-            candidate_pool = matched
-    if not candidate_pool:
-        candidate_pool = pool
-
-    choice = random.choice(candidate_pool)
-    unique_id = f"gen-speak-{lang}-{uuid.uuid4().hex[:8]}"
-
-    # Build CueCardPrompt if present
-    cue_card_obj = None
-    if choice.get("cue_card"):
-        cc = choice["cue_card"]
-        cue_card_obj = CueCardPrompt(
-            topic_title=cc["topic_title"],
-            prep_time_seconds=cc.get("prep_time_seconds", 60),
-            speak_time_seconds=cc.get("speak_time_seconds", 120),
-            bullet_points=cc.get("bullet_points", []),
-            exam_note_vi=cc.get("exam_note_vi", ""),
-        )
-
-    # Build SampleUtterances
-    samples: list[SampleUtteranceOption] = []
-    for su in choice.get("sample_utterances", []):
-        samples.append(
-            SampleUtteranceOption(
-                label_vi=su["label_vi"],
-                spoken_text=su["spoken_text"],
-                phonetic_hint=su["phonetic_hint"],
-                simulated_audio_note=su["simulated_audio_note"],
-            )
-        )
-
-    preset = VoiceScenarioPreset(
-        scenario_id=unique_id,
-        language_code=lang,
-        mode=choice["mode"],
-        mode_label=choice["mode_label"],
-        title=choice["title"],
-        subtitle_vi=choice["subtitle_vi"],
-        target_level=choice.get("target_level", "CEFR B1-B2" if lang == "en" else "HSK 3"),
-        ai_persona=choice.get("ai_persona", "LinguaAI Native Voice Tutor"),
-        opening_line_target=choice["opening_line_target"],
-        opening_line_phonetic=choice["opening_line_phonetic"],
-        opening_line_vi=choice["opening_line_vi"],
-        cue_card=cue_card_obj,
-        sample_utterances=samples,
+    """Delegate dynamic speaking scenario generation to Gemini + DB persistence."""
+    return await generate_speaking_scenario(
+        db=db,
+        user_id=user_id,
+        language_code=language_code,
+        mode=target_mode,
+        topic=topic,
+        level_code=level_code,
+        exclude_ids=exclude_scenario_ids,
+        force_new=force_new,
     )
-
-    # Automatically register into VOICE_SCENARIO_PRESETS so session creation works seamlessly!
-    VOICE_SCENARIO_PRESETS.insert(0, preset)
-    return preset

@@ -18,18 +18,9 @@ export function SettingsModal() {
     user,
     theme,
     setTheme,
-    fontSize,
-    setFontSize,
     isSettingsOpen,
     setIsSettingsOpen,
   } = useApp();
-
-  // Ensure standard 100% font size is active
-  useEffect(() => {
-    if (fontSize !== "normal") {
-      setFontSize("normal");
-    }
-  }, [fontSize, setFontSize]);
 
   // Close on ESC key
   useEffect(() => {
@@ -57,7 +48,12 @@ export function SettingsModal() {
       />
 
       {/* Modal Card - Spacious & Clean */}
-      <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl transition-all">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        className="relative z-10 w-full max-w-lg overflow-hidden rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl transition-all"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-200 dark:border-slate-800 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -65,7 +61,10 @@ export function SettingsModal() {
               <Settings className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-bold leading-tight text-slate-900 dark:text-white">
+              <h2
+                id="settings-modal-title"
+                className="text-base font-bold leading-tight text-slate-900 dark:text-white"
+              >
                 Cài đặt & Giao diện
               </h2>
               <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
@@ -77,7 +76,8 @@ export function SettingsModal() {
           <button
             type="button"
             onClick={() => setIsSettingsOpen(false)}
-            className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 text-stone-500 hover:text-slate-900 dark:hover:text-white transition"
+            aria-label="Đóng cài đặt"
+            className="flex h-8 w-8 items-center justify-center rounded-md border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 text-stone-500 hover:text-slate-900 dark:hover:text-white transition"
             title="Đóng (ESC)"
           >
             <X className="h-4 w-4" />
@@ -175,7 +175,7 @@ export function SettingsModal() {
           <button
             type="button"
             onClick={() => setIsSettingsOpen(false)}
-            className="w-full rounded-xl bg-[#0F766E] hover:bg-teal-800 py-2.5 text-sm font-bold text-white shadow-none transition"
+            className="w-full rounded-md bg-[#0F766E] hover:bg-teal-800 py-2.5 text-sm font-bold text-white shadow-none transition"
           >
             Đóng & Áp dụng
           </button>

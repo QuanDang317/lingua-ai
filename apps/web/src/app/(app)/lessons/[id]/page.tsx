@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -9,6 +9,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Eye,
+  RefreshCw,
   ShieldCheck,
   BookOpen,
   Volume2,
@@ -38,75 +39,111 @@ export default function LessonDetailPage() {
   const [showMeaningVi, setShowMeaningVi] = useState<boolean>(true);
   const [showStrokeOrder, setShowStrokeOrder] = useState<boolean>(true);
 
-  // Quiz answers state
-  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>(
-    {}
-  );
+  // Multi-exercise & quiz answers state (keyed by exercise.id)
+  const [activeExerciseIdx, setActiveExerciseIdx] = useState<number>(0);
+  const [answersByExercise, setAnswersByExercise] = useState<
+    Record<string, Record<string, string>>
+  >({});
   const [submitting, setSubmitting] = useState<boolean>(false);
-  const [gradingResult, setGradingResult] =
-    useState<SubmitLessonExerciseResponse | null>(null);
+  const [resultsByExercise, setResultsByExercise] = useState<
+    Record<string, SubmitLessonExerciseResponse | null>
+  >({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Remedial practice interactive state
   const [remedialAnswers, setRemedialAnswers] = useState<Record<string, string>>(
     {}
   );
 
-  useEffect(() => {
+  const loadLesson = useCallback(async () => {
     if (!lessonId) return;
-    let isMounted = true;
     setLoading(true);
     setError(null);
-    setGradingResult(null);
-    setSelectedAnswers({});
-
-    apiClient
-      .getLessonDetail(lessonId)
-      .then((res) => {
-        if (isMounted) setLesson(res);
-      })
-      .catch((err: Error) => {
-        if (isMounted) setError(err.message);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
+    setSubmitError(null);
+    setActiveExerciseIdx(0);
+    setAnswersByExercise({});
+    setResultsByExercise({});
+    setRemedialAnswers({});
+    try {
+      const res = await apiClient.getLessonDetail(lessonId);
+      setLesson(res);
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải nội dung bài học.");
+    } finally {
+      setLoading(false);
+    }
   }, [lessonId]);
+
+  useEffect(() => {
+    void loadLesson();
+  }, [loadLesson]);
 
   if (loading) {
     return (
       <div className="space-y-6 animate-pulse">
-        <div className="h-28 rounded-2xl bg-slate-900/80 border border-slate-800" />
-        <div className="h-96 rounded-2xl bg-slate-900/80 border border-slate-800" />
+        <div className="h-28 rounded-xl bg-white dark:bg-slate-900/80 border border-stone-200 dark:border-slate-800" />
+        <div className="h-96 rounded-xl bg-white dark:bg-slate-900/80 border border-stone-200 dark:border-slate-800" />
       </div>
     );
   }
 
   if (error || !lesson) {
     return (
-      <div className="space-y-4 rounded-2xl border border-rose-500/30 bg-rose-950/40 p-6 text-rose-200">
+      <div
+        role="alert"
+        className="space-y-4 rounded-xl border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/40 p-6 text-rose-900 dark:text-rose-200"
+      >
         <h2 className="text-lg font-bold">Không thể mở bài học</h2>
-        <p className="text-sm text-rose-300/80">{error}</p>
-        <Link
-          href="/roadmap"
-          className="inline-flex items-center gap-2 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 transition"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          <span>Quay lại Lộ trình</span>
-        </Link>
+        <p className="text-sm text-rose-700 dark:text-rose-300/80">{error}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void loadLesson()}
+            className="inline-flex items-center gap-2 rounded-md bg-[#0F766E] px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 transition"
+          >
+            <RefreshCw className="h-4 w-4" />
+            <span>Thử lại</span>
+          </button>
+          <Link
+            href="/roadmap"
+            className="inline-flex items-center gap-2 rounded-md border border-rose-300 dark:border-rose-500/40 bg-white dark:bg-slate-900 px-4 py-2 text-xs font-semibold text-rose-700 dark:text-rose-200 hover:bg-rose-100 dark:hover:bg-rose-950/60 transition"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Quay lại Lộ trình</span>
+          </Link>
+        </div>
       </div>
     );
   }
 
-  const activeExercise = lesson.exercises[0];
+  const exercises = lesson.exercises || [];
+  const safeIdx = Math.min(activeExerciseIdx, Math.max(0, exercises.length - 1));
+  const activeExercise = exercises[safeIdx];
+  const selectedAnswers = activeExercise
+    ? answersByExercise[activeExercise.id] || {}
+    : {};
+  const gradingResult = activeExercise
+    ? resultsByExercise[activeExercise.id] || null
+    : null;
+
+  const setSelectedAnswersForActive = (
+    updater:
+      | Record<string, string>
+      | ((prev: Record<string, string>) => Record<string, string>)
+  ) => {
+    if (!activeExercise) return;
+    setAnswersByExercise((prev) => {
+      const current = prev[activeExercise.id] || {};
+      const next = typeof updater === "function" ? updater(current) : updater;
+      return { ...prev, [activeExercise.id]: next };
+    });
+  };
 
   const handleSubmitQuiz = async (overrideAnswers?: Record<string, string>) => {
     if (!activeExercise) return;
     const answersMap = overrideAnswers || selectedAnswers;
     setSubmitting(true);
+    setSubmitError(null);
     try {
       const formatted = activeExercise.questions.map((q) => ({
         question_id: q.id,
@@ -117,10 +154,10 @@ export default function LessonDetailPage() {
         activeExercise.id,
         formatted
       );
-      setGradingResult(res);
+      setResultsByExercise((prev) => ({ ...prev, [activeExercise.id]: res }));
       await refreshUser();
     } catch (err) {
-      alert((err as Error).message);
+      setSubmitError((err as Error).message || "Không thể nộp bài. Vui lòng thử lại.");
     } finally {
       setSubmitting(false);
     }
@@ -188,10 +225,10 @@ export default function LessonDetailPage() {
                 type="button"
                 onClick={() => setShowSinoViet((v) => !v)}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 text-xs font-semibold transition border",
+                  "rounded-md px-2.5 py-1 text-xs font-semibold transition border",
                   showSinoViet
-                    ? "bg-amber-600 text-white border-amber-500 shadow-sm shadow-amber-600/30"
-                    : "bg-slate-800/80 text-slate-400 border-slate-700/80 hover:text-slate-200"
+                    ? "bg-amber-600 text-white border-amber-600 shadow-none"
+                    : "bg-stone-50 dark:bg-slate-800/80 text-stone-600 dark:text-slate-400 border-stone-200 dark:border-slate-700/80 hover:text-slate-900 dark:hover:text-slate-200"
                 )}
               >
                 Hán-Việt
@@ -200,10 +237,10 @@ export default function LessonDetailPage() {
                 type="button"
                 onClick={() => setShowStrokeOrder((v) => !v)}
                 className={cn(
-                  "rounded-lg px-2.5 py-1 text-xs font-semibold transition border",
+                  "rounded-md px-2.5 py-1 text-xs font-semibold transition border",
                   showStrokeOrder
-                    ? "bg-emerald-600 text-white border-emerald-500 shadow-sm shadow-emerald-600/30"
-                    : "bg-slate-800/80 text-slate-400 border-slate-700/80 hover:text-slate-200"
+                    ? "bg-emerald-700 text-white border-emerald-700 shadow-none"
+                    : "bg-stone-50 dark:bg-slate-800/80 text-stone-600 dark:text-slate-400 border-stone-200 dark:border-slate-700/80 hover:text-slate-900 dark:hover:text-slate-200"
                 )}
               >
                 Thứ tự nét
@@ -214,10 +251,10 @@ export default function LessonDetailPage() {
             type="button"
             onClick={() => setShowMeaningVi((v) => !v)}
             className={cn(
-              "rounded-lg px-2.5 py-1 text-xs font-semibold transition border",
+              "rounded-md px-2.5 py-1 text-xs font-semibold transition border",
               showMeaningVi
-                ? "bg-slate-700 text-white border-slate-600"
-                : "bg-slate-800/80 text-slate-400 border-slate-700/80 hover:text-slate-200"
+                ? "bg-slate-900 dark:bg-slate-700 text-white border-slate-900 dark:border-slate-600"
+                : "bg-stone-50 dark:bg-slate-800/80 text-stone-600 dark:text-slate-400 border-stone-200 dark:border-slate-700/80 hover:text-slate-900 dark:hover:text-slate-200"
             )}
           >
             Nghĩa Việt
@@ -232,13 +269,13 @@ export default function LessonDetailPage() {
           return (
             <section
               key={block.id}
-              className="rounded-3xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl backdrop-blur-md"
+              className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-5 sm:p-6 shadow-none"
             >
-              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                <h2 className="text-lg font-bold text-white">
+              <div className="flex items-center justify-between border-b border-stone-200 dark:border-slate-800 pb-3">
+                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
                   {block.title}
                 </h2>
-                <span className="rounded-lg border border-slate-800 bg-slate-950/80 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                <span className="rounded-md border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950/80 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-stone-600 dark:text-slate-400">
                   {block.content_type}
                 </span>
               </div>
@@ -247,14 +284,14 @@ export default function LessonDetailPage() {
               {Array.isArray(body.items) && (
                 <div className="mt-4 space-y-4">
                   {typeof body.intro_vi === "string" && (
-                    <p className="text-xs text-slate-400">{body.intro_vi}</p>
+                    <p className="text-xs text-stone-600 dark:text-slate-400">{body.intro_vi}</p>
                   )}
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     {(body.items as Array<Record<string, unknown>>).map(
                       (item, idx) => (
                         <div
                           key={idx}
-                          className="rounded-2xl border border-slate-800/90 bg-slate-950/60 p-4 transition hover:border-slate-700"
+                          className="rounded-xl border border-stone-200 dark:border-slate-800/90 bg-stone-50/70 dark:bg-slate-950/60 p-4 transition hover:border-[#0F766E]/40"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
@@ -294,7 +331,8 @@ export default function LessonDetailPage() {
                                   lesson.language_code
                                 )
                               }
-                              className="flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-900/80 text-[#0F766E] dark:text-teal-400 transition hover:bg-stone-100"
+                              aria-label={`Nghe phát âm ${String(item.term)}`}
+                              className="flex h-9 w-9 items-center justify-center rounded-md border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-900/80 text-[#0F766E] dark:text-teal-400 transition hover:bg-stone-100"
                               title="Nghe phát âm"
                             >
                               <Volume2 className="h-4 w-4" />
@@ -311,7 +349,12 @@ export default function LessonDetailPage() {
                           )}
 
                           <div className="mt-2.5 rounded-lg border border-stone-200 dark:border-slate-800/80 bg-stone-50/80 dark:bg-slate-900/80 p-3 text-xs">
-                            <div className="font-medium text-slate-900 dark:text-slate-200 font-hanzi">
+                            <div
+                              className={cn(
+                                "font-medium text-slate-900 dark:text-slate-200",
+                                lesson.language_code === "zh" && "text-xl font-chinese leading-relaxed"
+                              )}
+                            >
                               Ví dụ: {String(item.example_target)}
                             </div>
                             {showPhonetic && Boolean(item.example_phonetic) && (
@@ -412,7 +455,7 @@ export default function LessonDetailPage() {
                                 className="flex items-center justify-between rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-3 shadow-none"
                               >
                                 <div className="text-xs">
-                                  <div className="text-base font-bold font-hanzi text-slate-900 dark:text-white">
+                                  <div className="text-xl font-bold font-chinese text-slate-900 dark:text-white">
                                     {ex.hanzi}
                                   </div>
                                   {showPhonetic && (
@@ -439,6 +482,7 @@ export default function LessonDetailPage() {
                                       lesson.language_code
                                     )
                                   }
+                                  aria-label={`Nghe phát âm ${ex.hanzi}`}
                                   className="flex h-8 w-8 items-center justify-center rounded-md border border-stone-200 dark:border-slate-700 bg-stone-50 dark:bg-slate-800 text-[#0F766E] dark:text-teal-400 hover:bg-stone-100"
                                 >
                                   <Volume2 className="h-4 w-4" />
@@ -466,7 +510,14 @@ export default function LessonDetailPage() {
                           <div className="text-xs font-bold text-[#0F766E] dark:text-teal-400">
                             {line.speaker}
                           </div>
-                          <div className="text-sm font-bold text-slate-900 dark:text-white font-hanzi">
+                          <div
+                            className={cn(
+                              "font-bold text-slate-900 dark:text-white",
+                              lesson.language_code === "zh"
+                                ? "text-xl font-chinese leading-relaxed"
+                                : "text-sm"
+                            )}
+                          >
                             {line.text}
                           </div>
                           {showPhonetic && line.phonetic && (
@@ -491,7 +542,8 @@ export default function LessonDetailPage() {
                           onClick={() =>
                             speakNativeAudio(line.text, lesson.language_code)
                           }
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 text-[#0F766E] dark:text-teal-400 hover:bg-stone-100 transition"
+                          aria-label={`Nghe câu thoại của ${line.speaker}`}
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 text-[#0F766E] dark:text-teal-400 hover:bg-stone-100 transition"
                         >
                           <Volume2 className="h-4 w-4" />
                         </button>
@@ -503,7 +555,7 @@ export default function LessonDetailPage() {
 
               {/* Render Theory Overview */}
               {typeof body.overview_vi === "string" && (
-                <p className="mt-3 text-xs leading-relaxed text-slate-300">
+                <p className="mt-3 text-xs leading-relaxed text-stone-700 dark:text-slate-300">
                   {body.overview_vi}
                 </p>
               )}
@@ -515,6 +567,69 @@ export default function LessonDetailPage() {
       {/* Interactive Gatekeeper & Practice Quiz Section */}
       {activeExercise && (
         <section className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-8 shadow-none">
+          {exercises.length > 1 && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-slate-800 pb-4">
+              <div className="flex flex-wrap items-center gap-2" role="tablist" aria-label="Danh sách bài tập">
+                {exercises.map((ex, idx) => {
+                  const isActiveEx = idx === safeIdx;
+                  const exResult = resultsByExercise[ex.id];
+                  return (
+                    <button
+                      key={ex.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isActiveEx}
+                      onClick={() => {
+                        setActiveExerciseIdx(idx);
+                        setSubmitError(null);
+                      }}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold transition",
+                        isActiveEx
+                          ? "bg-[#0F766E] text-white border-[#0F766E]"
+                          : "bg-stone-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-stone-200 dark:border-slate-700 hover:border-[#0F766E]"
+                      )}
+                    >
+                      <span>Bài {idx + 1}: {ex.title}</span>
+                      {exResult?.passed && (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  disabled={safeIdx === 0}
+                  onClick={() => {
+                    setActiveExerciseIdx((i) => Math.max(0, i - 1));
+                    setSubmitError(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-slate-700 px-2.5 py-1 font-semibold text-slate-700 dark:text-slate-300 disabled:opacity-40"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Trước</span>
+                </button>
+                <span className="font-mono text-stone-500 dark:text-slate-400">
+                  {safeIdx + 1}/{exercises.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={safeIdx >= exercises.length - 1}
+                  onClick={() => {
+                    setActiveExerciseIdx((i) => Math.min(exercises.length - 1, i + 1));
+                    setSubmitError(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-stone-200 dark:border-slate-700 px-2.5 py-1 font-semibold text-slate-700 dark:text-slate-300 disabled:opacity-40"
+                >
+                  <span>Tiếp</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-stone-200 dark:border-slate-800 pb-4">
             <div>
               <div className="inline-flex items-center gap-2 rounded-md border border-teal-600/25 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1 text-xs font-bold text-[#0F766E] dark:text-teal-300">
@@ -543,15 +658,24 @@ export default function LessonDetailPage() {
                     const opts = q.prompt_json.options || [];
                     wrongMap[q.id] = opts[opts.length - 1] || "wrong_answer";
                   });
-                  setSelectedAnswers(wrongMap);
+                  setSelectedAnswersForActive(wrongMap);
                   void handleSubmitQuiz(wrongMap);
                 }}
-                className="rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 transition hover:bg-rose-100"
+                className="rounded-md border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/40 px-3 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 transition hover:bg-rose-100"
               >
                 ⚡ Test kịch bản &lt; 80% (Kích hoạt AI Remediation)
               </button>
             </div>
           </div>
+
+          {submitError && (
+            <div
+              role="alert"
+              className="mt-4 rounded-md border border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs font-medium text-rose-800 dark:text-rose-200"
+            >
+              {submitError}
+            </div>
+          )}
 
           {/* Questions List */}
           <div className="mt-6 space-y-5">
@@ -584,7 +708,7 @@ export default function LessonDetailPage() {
                           key={opt}
                           type="button"
                           onClick={() =>
-                            setSelectedAnswers((prev) => ({
+                            setSelectedAnswersForActive((prev) => ({
                               ...prev,
                               [q.id]: opt,
                             }))
@@ -783,8 +907,8 @@ export default function LessonDetailPage() {
                                 className={cn(
                                   "mt-2 rounded-lg p-2.5 text-xs font-medium border",
                                   isRight
-                                    ? "border-emerald-500/30 bg-emerald-950/40 text-emerald-300"
-                                    : "border-rose-500/30 bg-rose-950/40 text-rose-300"
+                                    ? "border-emerald-300 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300"
+                                    : "border-rose-300 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-300"
                                 )}
                               >
                                 {isRight ? "✅ Chính xác! " : "❌ Chưa đúng. "}

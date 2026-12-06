@@ -12,7 +12,6 @@ import {
   Flame,
   Mic,
   Play,
-  Sparkles,
   Target,
   Volume2,
 } from "lucide-react";
@@ -75,10 +74,15 @@ export default function MainDashboardPage() {
     );
   }
 
-  const dailyGoalPct = Math.min(
-    100,
-    Math.round((data.today_studied_minutes / data.daily_goal_minutes) * 100)
-  );
+  const dailyGoalMinutes = data.daily_goal_minutes ?? 0;
+  const todayStudiedMinutes = data.today_studied_minutes ?? 0;
+  const dailyGoalPct =
+    dailyGoalMinutes > 0
+      ? Math.min(100, Math.round((todayStudiedMinutes / dailyGoalMinutes) * 100))
+      : 0;
+  const dueVocabCount = data.due_vocab_count ?? data.due_vocabulary_count ?? 0;
+  const vocabRetentionPct = data.vocab_retention_percent ?? 0;
+  const recommendedActions = data.recommended_actions ?? [];
 
   return (
     <div className="space-y-6 pb-8">
@@ -128,7 +132,7 @@ export default function MainDashboardPage() {
                   Hôm nay
                 </span>
                 <span className="font-bold text-slate-900 dark:text-white">
-                  {data.today_studied_minutes}/{data.daily_goal_minutes} phút
+                  {todayStudiedMinutes}/{dailyGoalMinutes} phút
                 </span>
               </div>
               <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-stone-200 dark:bg-slate-800">
@@ -143,7 +147,7 @@ export default function MainDashboardPage() {
               <Flame className="h-6 w-6 fill-amber-500 text-amber-500" />
               <div>
                 <div className="text-base sm:text-lg font-black text-amber-600 dark:text-amber-400 leading-tight">
-                  {data.current_streak_days} Ngày
+                  {data.current_streak_days ?? 0} Ngày
                 </div>
                 <div className="text-[10px] text-amber-700/80 dark:text-amber-300/80 font-medium">
                   Chuỗi học liên tục
@@ -166,7 +170,7 @@ export default function MainDashboardPage() {
                 <span>Bài học tiếp theo</span>
               </div>
               <span className="text-xs text-stone-500 dark:text-slate-400">
-                Tiến độ: {data.completed_lessons_count}/{data.total_lessons_count} bài ({data.roadmap_completion_percent}%)
+                Tiến độ: {data.completed_lessons_count ?? 0}/{data.total_lessons_count ?? 0} bài ({data.roadmap_completion_percent ?? 0}%)
               </span>
             </div>
 
@@ -276,27 +280,91 @@ export default function MainDashboardPage() {
               <Target className="h-4 w-4 text-[#0F766E] dark:text-teal-400" />
               Năng lực 6 kỹ năng
             </h2>
-            <span className="text-[11px] text-stone-500 dark:text-slate-400">Real-time</span>
+            <span className="text-[11px] text-stone-500 dark:text-slate-400">
+              Cập nhật theo bài nộp
+            </span>
           </div>
 
           <div className="my-2 flex justify-center">
             <SkillRadarChart metrics={data.skill_radar} />
           </div>
 
-          {/* Weak Skill Tags Minimal */}
-          <div className="border-t border-stone-200 dark:border-slate-800 pt-3">
-            <div className="text-[11px] font-bold text-stone-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
-              Cần khắc phục:
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {data.weak_skill_tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
-                >
-                  #{tag}
+          {/* Weak Areas & Recommended Next Practice */}
+          <div className="border-t border-stone-200 dark:border-slate-800 pt-3 space-y-3">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <span className="text-[11px] font-bold text-stone-500 dark:text-slate-400 uppercase tracking-wider">
+                  Cần khắc phục
                 </span>
-              ))}
+                {data.weak_skill_focus && (
+                  <span className="rounded-md bg-rose-500/10 border border-rose-500/25 px-2 py-0.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                    Trọng tâm: {data.weak_skill_focus}
+                  </span>
+                )}
+              </div>
+              {data.weak_skill_tags.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {data.weak_skill_tags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-md bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300"
+                    >
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-stone-500 dark:text-slate-400">
+                  Chưa ghi nhận điểm yếu nào từ các bài đã nộp.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="text-[11px] font-bold text-stone-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                Gợi ý luyện tập tiếp theo
+              </div>
+              {recommendedActions.length > 0 ? (
+                <div className="space-y-1.5">
+                  {recommendedActions.map((action, idx) => {
+                    const href = action.route || action.href || "/roadmap";
+                    const title = action.title_vi || action.title || "Luyện tập đề xuất";
+                    const reason = action.description_vi || action.reason || "";
+                    const key = `${action.action_type || action.skill || idx}-${href}`;
+                    return (
+                      <Link
+                        key={key}
+                        href={href}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 hover:bg-stone-100 dark:bg-slate-950 dark:hover:bg-slate-800/80 px-3 py-2 text-xs transition"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-900 dark:text-white truncate">
+                            {title}
+                          </div>
+                          {reason && (
+                            <div className="text-[11px] text-stone-500 dark:text-slate-400 truncate">
+                              {reason}
+                            </div>
+                          )}
+                        </div>
+                        <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#0F766E] dark:text-teal-400" />
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : (
+                <Link
+                  href="/analytics"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] dark:text-teal-400 hover:underline"
+                >
+                  <span>
+                    {data.weak_skill_tags.length > 0 || data.weak_skill_focus
+                      ? "Mở bài ôn bù theo điểm yếu"
+                      : "Làm Placement Test để nhận gợi ý cá nhân hóa"}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -306,52 +374,70 @@ export default function MainDashboardPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* FSRS Flashcard Queue */}
         <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-none space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <BrainCircuit className="h-4 w-4 text-[#0F766E] dark:text-teal-400" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                FSRS Ôn tập ({data.due_vocabulary_count} thẻ đến hạn)
-              </h2>
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                  FSRS Ôn tập ({dueVocabCount} thẻ đến hạn)
+                </h2>
+                <p className="text-[11px] text-stone-500 dark:text-slate-400">
+                  Độ bền trí nhớ FSRS:{" "}
+                  <span className="font-bold text-[#0F766E] dark:text-teal-400">
+                    {vocabRetentionPct}%
+                  </span>
+                </p>
+              </div>
             </div>
             <Link
               href="/vocabulary"
-              className="text-xs font-bold text-[#0F766E] dark:text-teal-400 hover:underline"
+              className="rounded-md bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/40 border border-teal-600/25 px-2.5 py-1 text-xs font-bold text-[#0F766E] dark:text-teal-400 transition"
             >
               Ôn ngay
             </Link>
           </div>
 
           <div className="space-y-2">
-            {data.due_vocabulary_preview.slice(0, 3).map((item) => (
-              <div
-                key={item.user_vocabulary_id}
-                className="flex items-center justify-between rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 p-3 text-xs"
-              >
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold font-hanzi text-slate-900 dark:text-white text-sm">{item.term}</span>
-                    {data.active_language_code === "en" ? (
-                      <IpaBadge phonetic={item.phonetic} language="en" size="sm" />
-                    ) : (
-                      <span className="font-mono text-[#0F766E] dark:text-teal-400 text-xs">{item.phonetic}</span>
-                    )}
-                    <button
-                      onClick={() => speakNativeAudio(item.term, data.active_language_code)}
-                      className="text-stone-400 hover:text-slate-800 dark:hover:text-white"
-                      title="Phát âm"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </button>
+            {data.due_vocabulary_preview.length > 0 ? (
+              data.due_vocabulary_preview.slice(0, 3).map((item) => (
+                <div
+                  key={item.user_vocabulary_id}
+                  className="flex items-center justify-between rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 p-3 text-xs"
+                >
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-bold font-hanzi text-slate-900 dark:text-white text-sm">{item.term}</span>
+                      {data.active_language_code === "en" ? (
+                        <IpaBadge phonetic={item.phonetic} language="en" size="sm" />
+                      ) : (
+                        <span className="font-mono text-[#0F766E] dark:text-teal-400 text-xs">{item.phonetic}</span>
+                      )}
+                      <button
+                        onClick={() => speakNativeAudio(item.term, data.active_language_code)}
+                        className="text-stone-400 hover:text-slate-800 dark:hover:text-white"
+                        title="Phát âm"
+                      >
+                        <Volume2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                    <div className="text-stone-600 dark:text-slate-300 text-[11px] mt-0.5">
+                      {item.meaning_vi}
+                    </div>
                   </div>
-                  <div className="text-stone-600 dark:text-slate-300 text-[11px] mt-0.5">
-                    {item.meaning_vi}
-                  </div>
+                  <span className="rounded-md bg-stone-100 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-bold text-stone-700 dark:text-stone-300">
+                    {item.level_tag}
+                  </span>
                 </div>
-                <span className="rounded-md bg-stone-100 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 px-2 py-0.5 text-[10px] font-bold text-stone-700 dark:text-stone-300">
-                  {item.level_tag}
-                </span>
+              ))
+            ) : (
+              <div className="rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 p-3 text-xs text-stone-500 dark:text-slate-400">
+                Hiện có 0 thẻ đến hạn ôn tập. Hãy mở{" "}
+                <Link href="/vocabulary" className="font-semibold text-[#0F766E] dark:text-teal-400 hover:underline">
+                  Kho từ vựng FSRS
+                </Link>{" "}
+                để học từ mới.
               </div>
-            ))}
+            )}
           </div>
         </div>
 
@@ -373,30 +459,36 @@ export default function MainDashboardPage() {
           </div>
 
           <div className="space-y-2">
-            {data.high_priority_mistakes.slice(0, 3).map((m) => (
-              <div
-                key={m.id}
-                className="rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 p-3 text-xs space-y-1"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-stone-700 dark:text-slate-300 text-[11px] font-bold">
-                    #{m.category_tag}
-                  </span>
-                  <span className="text-[10px] text-stone-500 dark:text-slate-400">
-                    Lặp lại: {m.frequency} lần
-                  </span>
+            {data.high_priority_mistakes.length > 0 ? (
+              data.high_priority_mistakes.slice(0, 3).map((m) => (
+                <div
+                  key={m.id}
+                  className="rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 p-3 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-stone-700 dark:text-slate-300 text-[11px] font-bold">
+                      #{m.category_tag}
+                    </span>
+                    <span className="text-[10px] text-stone-500 dark:text-slate-400">
+                      Lặp lại: {m.frequency} lần
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="line-through text-rose-500 truncate max-w-[140px]">
+                      {m.incorrect_input}
+                    </span>
+                    <span className="text-stone-400">→</span>
+                    <span className="font-bold text-teal-700 dark:text-teal-400 truncate max-w-[160px]">
+                      {m.correct_suggestion}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 text-[11px]">
-                  <span className="line-through text-rose-500 truncate max-w-[140px]">
-                    {m.incorrect_input}
-                  </span>
-                  <span className="text-stone-400">→</span>
-                  <span className="font-bold text-teal-700 dark:text-teal-400 truncate max-w-[160px]">
-                    {m.correct_suggestion}
-                  </span>
-                </div>
+              ))
+            ) : (
+              <div className="rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 p-3 text-xs text-stone-500 dark:text-slate-400">
+                Chưa có lỗi sai ưu tiên cao nào được ghi nhận.
               </div>
-            ))}
+            )}
           </div>
         </div>
       </div>

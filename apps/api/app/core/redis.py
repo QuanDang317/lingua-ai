@@ -73,5 +73,17 @@ class AsyncCacheStore:
             return
         self._memory_store.pop(key, None)
 
+    async def incr_window(self, key: str, window_seconds: int) -> int | None:
+        """Atomically increment a fixed-window rate-limit counter in Redis, or return None if unavailable."""
+        if self._redis_client is None:
+            return None
+        try:
+            count = await self._redis_client.incr(key)
+            if count == 1:
+                await self._redis_client.expire(key, window_seconds)
+            return int(count)
+        except Exception:
+            return None
+
 
 cache_store = AsyncCacheStore()

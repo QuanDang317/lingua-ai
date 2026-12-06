@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Award,
   CheckCircle2,
@@ -22,6 +22,7 @@ import {
   SubmitMockTestResponse,
 } from "@/types";
 import { speakNativeAudio } from "@/lib/utils";
+import { ErrorBanner } from "@/components/ErrorBanner";
 
 export default function ExamPreparationCenterPage() {
   const { activeLanguage, refreshUser } = useApp();
@@ -30,6 +31,8 @@ export default function ExamPreparationCenterPage() {
   );
   const [selectedTest, setSelectedTest] = useState<MockTestSpec | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Timed Mock Test Simulator State
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
@@ -43,28 +46,34 @@ export default function ExamPreparationCenterPage() {
   const [systemFilter, setSystemFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  const loadOverview = async () => {
+  const loadOverview = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await apiClient.getExamCenterOverview(activeLanguage);
       setOverview(res);
       if (res.mock_tests.length > 0) {
         setSelectedTest(res.mock_tests[0]);
+      } else {
+        setSelectedTest(null);
       }
+    } catch (err) {
+      setError((err as Error).message || "Không thể tải danh sách đề thi thử.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [activeLanguage]);
 
   useEffect(() => {
     setExamResult(null);
+    setSubmitError(null);
     setAnswers({});
     setElapsedSeconds(0);
     setTimerRunning(false);
     setSystemFilter("all");
     setSearchQuery("");
-    loadOverview();
-  }, [activeLanguage]);
+    void loadOverview();
+  }, [loadOverview]);
 
   // Countdown / Elapsed Timer for Timed Mock Test
   useEffect(() => {
@@ -101,6 +110,7 @@ export default function ExamPreparationCenterPage() {
     if (!selectedTest) return;
     setSubmitting(true);
     setTimerRunning(false);
+    setSubmitError(null);
     try {
       const res = await apiClient.submitMockTest({
         mock_test_id: selectedTest.mock_test_id,
@@ -110,16 +120,30 @@ export default function ExamPreparationCenterPage() {
       setExamResult(res);
       await loadOverview();
       await refreshUser();
+    } catch (err) {
+      setSubmitError((err as Error).message || "Không thể nộp bài thi thử.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading || !overview) {
+  if (loading) {
     return (
       <div className="p-8 space-y-6">
-        <div className="h-28 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
-        <div className="h-96 rounded-2xl bg-slate-900/60 border border-slate-800 animate-pulse" />
+        <div className="h-28 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 animate-pulse" />
+        <div className="h-96 rounded-xl bg-white dark:bg-slate-900/60 border border-stone-200 dark:border-slate-800 animate-pulse" />
+      </div>
+    );
+  }
+
+  if (error || !overview) {
+    return (
+      <div className="p-6 lg:p-8 max-w-7xl mx-auto">
+        <ErrorBanner
+          title="Không thể tải Trung tâm Luyện thi"
+          message={error}
+          onRetry={() => void loadOverview()}
+        />
       </div>
     );
   }
@@ -130,6 +154,9 @@ export default function ExamPreparationCenterPage() {
 
   return (
     <div className="p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
+      {submitError && (
+        <ErrorBanner title="Nộp bài thi thất bại" message={submitError} />
+      )}
       {/* Header Banner */}
       <div className="rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shadow-none">
         <div className="space-y-1.5">

@@ -31,6 +31,14 @@ from app.schemas.skills import (
     WritingCorrectionHighlight,
     WritingTaskPrompt,
 )
+from app.services.assessment_service import _blend_skill_score
+from app.services.exercise_generator_service import (
+    evaluate_writing_with_gemini,
+    generate_reading_passage,
+    generate_writing_prompt,
+    get_persisted_exercise_by_id,
+    list_persisted_exercises,
+)
 
 # ==============================================================================
 # 1. SMART LISTENING LAB CATALOG & DIAGNOSTIC SERVICE
@@ -361,8 +369,20 @@ for _track in LISTENING_CATALOG:
 LISTENING_CATALOG.extend(ADDITIONAL_LISTENING_TRACKS)
 
 
-def list_listening_tracks(language_code: str) -> list[ListeningTrackItem]:
-    return [t for t in LISTENING_CATALOG if t.language_code == language_code]
+async def list_listening_tracks(
+    language_code: str,
+    db: AsyncSession | None = None,
+    user_id: uuid.UUID | None = None,
+) -> list[ListeningTrackItem]:
+    generated: list[ListeningTrackItem] = []
+    if db is not None and user_id is not None:
+        for row in await list_persisted_exercises(db, user_id, "listening", language_code):
+            try:
+                generated.append(ListeningTrackItem.model_validate(row.payload_json))
+            except Exception:
+                continue
+    static = [t for t in LISTENING_CATALOG if t.language_code == language_code]
+    return [*generated, *static]
 
 
 async def submit_listening_exercise(
@@ -371,6 +391,10 @@ async def submit_listening_exercise(
     payload: SubmitListeningExerciseRequest,
 ) -> SubmitListeningExerciseResponse:
     track = next((t for t in LISTENING_CATALOG if t.track_id == payload.track_id), None)
+    if not track:
+        persisted = await get_persisted_exercise_by_id(db, user_id, "listening", payload.track_id)
+        if persisted:
+            track = ListeningTrackItem.model_validate(persisted.payload_json)
     if not track:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -480,8 +504,7 @@ async def submit_listening_exercise(
         )
     ).scalar_one_or_none()
     if skill:
-        delta = 1.8 if score >= 80 else 0.5
-        skill.listening_score = min(100.0, round(skill.listening_score + delta, 1))
+        skill.listening_score = _blend_skill_score(skill.listening_score, score)
 
     await db.commit()
 
@@ -973,8 +996,40 @@ for _p in READING_CATALOG:
 READING_CATALOG.extend(ADDITIONAL_READING_PASSAGES)
 
 
-def list_reading_passages(language_code: str) -> list[ReadingPassageItem]:
-    return [p for p in READING_CATALOG if p.language_code == language_code]
+async def list_reading_passages(
+    language_code: str,
+    db: AsyncSession | None = None,
+    user_id: uuid.UUID | None = None,
+) -> list[ReadingPassageItem]:
+    generated: list[ReadingPassageItem] = []
+    if db is not None and user_id is not None:
+        for row in await list_persisted_exercises(db, user_id, "reading", language_code):
+            try:
+                generated.append(ReadingPassageItem.model_validate(row.payload_json))
+            except Exception:
+                continue
+    static = [p for p in READING_CATALOG if p.language_code == language_code]
+    return [*generated, *static]
+
+
+async def generate_dynamic_reading_passage(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    language_code: str,
+    topic: str | None = None,
+    level_code: str | None = None,
+    exclude_ids: list[str] | None = None,
+    force_new: bool = False,
+) -> ReadingPassageItem:
+    return await generate_reading_passage(
+        db=db,
+        user_id=user_id,
+        language_code=language_code,
+        topic=topic,
+        level_code=level_code,
+        exclude_ids=exclude_ids,
+        force_new=force_new,
+    )
 
 
 async def submit_reading_quiz(
@@ -985,6 +1040,10 @@ async def submit_reading_quiz(
     passage = next(
         (p for p in READING_CATALOG if p.passage_id == payload.passage_id), None
     )
+    if not passage:
+        persisted = await get_persisted_exercise_by_id(db, user_id, "reading", payload.passage_id)
+        if persisted:
+            passage = ReadingPassageItem.model_validate(persisted.payload_json)
     if not passage:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -1033,9 +1092,7 @@ async def submit_reading_quiz(
         )
     ).scalar_one_or_none()
     if skill:
-        skill.reading_score = min(
-            100.0, round(skill.reading_score + (1.6 if score >= 80 else 0.5), 1)
-        )
+        skill.reading_score = _blend_skill_score(skill.reading_score, score)
 
     await db.commit()
 
@@ -1234,15 +1291,49 @@ WRITING_TASK_PROMPTS: list[WritingTaskPrompt] = [
 ]
 
 
-def get_writing_catalog(language_code: str) -> dict:
+async def get_writing_catalog(
+    language_code: str,
+    db: AsyncSession | None = None,
+    user_id: uuid.UUID | None = None,
+) -> dict:
+    generated_tasks: list[WritingTaskPrompt] = []
+    if db is not None and user_id is not None:
+        for row in await list_persisted_exercises(db, user_id, "writing", language_code):
+            try:
+                generated_tasks.append(WritingTaskPrompt.model_validate(row.payload_json))
+            except Exception:
+                continue
+    static_tasks = [t for t in WRITING_TASK_PROMPTS if t.language_code == language_code]
     return {
         "language_code": language_code,
-        "tasks": [t for t in WRITING_TASK_PROMPTS if t.language_code == language_code],
+        "tasks": [*generated_tasks, *static_tasks],
         "sentence_reorders": [
             r for r in SENTENCE_REORDER_CATALOG if r.language_code == language_code
         ],
         "hanzi_characters": HANZI_STROKE_CATALOG if language_code == "zh" else [],
     }
+
+
+async def generate_dynamic_writing_prompt(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    language_code: str,
+    task_type: str | None = None,
+    topic: str | None = None,
+    level_code: str | None = None,
+    exclude_ids: list[str] | None = None,
+    force_new: bool = False,
+) -> WritingTaskPrompt:
+    return await generate_writing_prompt(
+        db=db,
+        user_id=user_id,
+        language_code=language_code,
+        task_type=task_type,
+        topic=topic,
+        level_code=level_code,
+        exclude_ids=exclude_ids,
+        force_new=force_new,
+    )
 
 
 async def evaluate_writing_submission(
@@ -1251,168 +1342,39 @@ async def evaluate_writing_submission(
     payload: SubmitWritingEvaluationRequest,
 ) -> SubmitWritingEvaluationResponse:
     text = payload.user_essay.strip()
-    corrections: list[WritingCorrectionHighlight] = []
-    recorded_tags: list[str] = []
-
     if payload.language_code == "en":
-        words = [w for w in re.split(r"\s+", text) if w]
-        count = len(words)
-
-        # Intelligent pattern diagnostics + general lexical enhancement
-        if re.search(
-            r"\b(yesterday|last\s+\w+|ago)\b.*?\bhave\s+\w+ed\b", text, re.IGNORECASE
-        ):
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet="yesterday I have passed my assessment",
-                    corrected_snippet="yesterday I passed my assessment",
-                    mistake_type="grammar",
-                    category_tag="en_present_perfect_vs_past_simple",
-                    explanation_vi="Khi có trạng ngữ chỉ thời điểm xác định trong quá khứ ('yesterday', 'last year'), bắt buộc chia Quá khứ đơn (Past Simple) thay vì Hiện tại hoàn thành.",
-                )
-            )
-            recorded_tags.append("en_present_perfect_vs_past_simple")
-
-        if re.search(r"\buse\s+AI\s+voice\s+tutor\b", text, re.IGNORECASE):
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet="use AI voice tutor",
-                    corrected_snippet="utilize AI-powered voice tutors",
-                    mistake_type="lexical_and_article",
-                    category_tag="en_countable_nouns_and_articles",
-                    explanation_vi="Danh từ đếm được số ít 'tutor' không được đứng trơ trọi thiếu mạo từ ('an AI voice tutor' hoặc số nhiều 'AI-powered voice tutors'). Nâng cấp động từ 'use' → 'utilize/leverage'.",
-                )
-            )
-            recorded_tags.append("en_countable_nouns_and_articles")
-
-        if re.search(r"\bvery\s+good\b", text, re.IGNORECASE):
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet="AI software is very good",
-                    corrected_snippet="conversational AI platforms are highly effective",
-                    mistake_type="register_upgrade",
-                    category_tag="en_academic_lexical_resource",
-                    explanation_vi="Trong IELTS Writing Task 2, tránh dùng cụm từ khẩu ngữ chung chung 'very good'; hãy thay bằng 'highly effective / indispensable / pedagogically valuable'.",
-                )
-            )
-            recorded_tags.append("en_academic_lexical_resource")
-
-        if not corrections:
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet=text[: min(65, len(text))],
-                    corrected_snippet="Furthermore, integrating adaptive voice technology fosters autonomous fluency",
-                    mistake_type="style_refinement",
-                    category_tag="en_academic_cohesion",
-                    explanation_vi="Câu văn của bạn đúng ngữ pháp cơ bản; có thể bổ sung cụm danh động từ học thuật và từ nối chuyển ý (Academic Discourse Markers) để đạt Band 8.0+.",
-                )
-            )
-
-        base_score = 78.0 if count >= 55 else 68.0
-        penalty = len(recorded_tags) * 3.5
-        overall_100 = max(58.0, min(95.0, round(base_score - penalty + 6.0, 1)))
-        band = (
-            "IELTS Band 7.5 (CEFR C1)"
-            if overall_100 >= 80
-            else "IELTS Band 6.5 (CEFR B2)"
-        )
-        rubric_scores = {
-            "Task Response": "7.5 / 9.0 — Trả lời đầy đủ hai mặt của vấn đề và nêu rõ quan điểm cá nhân.",
-            "Coherence and Cohesion": "7.5 / 9.0 — Bố cục đoạn văn rõ ràng, sử dụng tốt 'On the one hand / On the other hand'.",
-            "Lexical Resource": "7.0 / 9.0 — Có từ vựng chủ đề giáo dục, cần thay thế các tính từ đơn giản ('very good') bằng Collocations học thuật.",
-            "Grammatical Range and Accuracy": "6.5 / 9.0 — Cần kiểm soát chặt sự phối thì Quá khứ đơn vs. Hiện tại hoàn thành và mạo từ với danh từ đếm được.",
-        }
-        upgraded_model = (
-            "In the contemporary educational landscape, an increasing number of learners leverage AI-powered voice tutors "
-            "to accelerate their English and Mandarin proficiency. On the one hand, conversational AI platforms are highly "
-            "effective because they deliver instantaneous phonetic diagnostics without fatigue. On the other hand, human "
-            "educators remain irreplaceable in cultivating emotional intelligence and deep cultural nuance. Ultimately, "
-            "synthesizing adaptive AI coaching with empathetic classroom mentorship represents the most sustainable pedagogical paradigm."
-        )
-        upgraded_vi = (
-            "Trong bối cảnh giáo dục đương đại, ngày càng nhiều người học tận dụng gia sư giọng nói AI để tăng tốc độ thành thạo "
-            "tiếng Anh và tiếng Trung. Một mặt, các nền tảng AI hội thoại cực kỳ hiệu quả vì cung cấp chẩn đoán ngữ âm tức thì không mệt mỏi. "
-            "Mặt khác, giáo viên con người vẫn không thể thay thế trong việc bồi dưỡng trí tuệ cảm xúc và chiều sâu văn hóa. Tựu trung lại, "
-            "kết hợp huấn luyện AI thích ứng với sự dẫn dắt giàu cảm xúc trên lớp là mô hình sư phạm bền vững nhất."
-        )
-        coach_feedback = (
-            f"Bài viết dài {count} từ, lập luận cân bằng và mạch lạc. AI Writing Coach đã phát hiện {len(corrections)} điểm cần tinh chỉnh "
-            "về thì động từ, danh từ đếm được và từ vựng học thuật (Academic Register), đồng thời cung cấp bản viết lại mẫu chuẩn IELTS Band 8.0+."
-        )
+        count = len([w for w in re.split(r"\s+", text) if w])
     else:
-        # Chinese HSK 3.0 & 2.0 Writing Evaluation
-        char_count = len(re.findall(r"[\u4e00-\u9fff]", text)) or len(text)
-        if "把" in text and (
-            "词语把" in text or re.search(r"把\s*[。，]", text) or "把记" in text
-        ):
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet="我已经新学的词语把记在笔记本上了",
-                    corrected_snippet="我已经把新学的词语记在笔记本上了",
-                    mistake_type="word_order",
-                    category_tag="zh_ba_sentence_structure",
-                    explanation_vi="Sai trật tự câu chữ 把 (bǎ): Giới từ '把' bắt buộc đứng TRƯỚC tân ngữ xác định ('把 + 新学的词语 + 记在笔记本上了').",
-                )
-            )
-            recorded_tags.append("zh_ba_sentence_structure")
+        count = len(re.findall(r"[\u4e00-\u9fff]", text)) or len(text)
 
-        if "虽然" in text and "但是" not in text and "可是" not in text:
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet="虽然...",
-                    corrected_snippet="虽然……，但是……",
-                    mistake_type="conjunction_pairing",
-                    category_tag="zh_suiran_danshi_conjunction",
-                    explanation_vi="Trong tiếng Trung, khi mở đầu bằng '虽然 (mặc dù)', mệnh đề sau bắt buộc phải có liên từ chuyển ý '但是' hoặc '可是' đi kèm.",
-                )
-            )
-            recorded_tags.append("zh_suiran_danshi_conjunction")
+    task_obj = next((t for t in WRITING_TASK_PROMPTS if t.task_id == payload.task_id), None)
+    if not task_obj:
+        persisted = await get_persisted_exercise_by_id(db, user_id, "writing", payload.task_id)
+        if persisted:
+            task_obj = WritingTaskPrompt.model_validate(persisted.payload_json)
 
-        if not corrections:
-            corrections.append(
-                WritingCorrectionHighlight(
-                    original_snippet=text[: min(24, len(text))],
-                    corrected_snippet="不仅提高了口语流利度，而且增强了自信心",
-                    mistake_type="expression_upgrade",
-                    category_tag="zh_hsk30_discourse_upgrade",
-                    explanation_vi="Câu văn tự nhiên và đúng ngữ pháp! Bạn có thể bổ sung cấu trúc '不仅……，而且……' và từ vựng HSK 3.0 như '流利度 (độ trôi chảy)' để nâng điểm tuyệt đối.",
-                )
-            )
+    eval_result, eval_meta = await evaluate_writing_with_gemini(
+        user_id=user_id,
+        language_code=payload.language_code,
+        task_title=task_obj.title if task_obj else payload.task_id,
+        task_prompt=task_obj.prompt_text if task_obj else "Free writing evaluation",
+        user_essay=text,
+    )
 
-        base_score = 84.0 if char_count >= 35 else 72.0
-        overall_100 = max(
-            62.0, min(96.0, round(base_score - len(recorded_tags) * 4.5, 1))
+    corrections = eval_result.corrections
+    recorded_tags = list(
+        dict.fromkeys(
+            c.category_tag.strip()
+            for c in corrections
+            if c.category_tag and c.category_tag.strip()
         )
-        band = (
-            "HSK 3.0 Band 4 (HSK 2.0 Level 4–5 • Xuất sắc)"
-            if overall_100 >= 80
-            else "HSK 3.0 Band 3 (HSK 2.0 Level 3–4 • Khá)"
-        )
-        rubric_scores = {
-            "Nội dung & Hoàn thành yêu cầu": "9.0 / 10 — Đáp ứng đầy đủ chủ đề phương pháp học chữ Hán, luyện nói và kế hoạch thi HSK.",
-            "Ngữ pháp & Cấu trúc câu HSK 3.0": (
-                "7.5 / 10 — Cần lưu ý trật tự 'Chủ ngữ + 把 + Tân ngữ + Động từ + Bổ ngữ'."
-                if "zh_ba_sentence_structure" in recorded_tags
-                else "9.0 / 10 — Vận dụng chính xác các cấu trúc câu đặc thù tiếng Trung."
-            ),
-            "Từ vựng & Dùng từ chuẩn xác": "8.5 / 10 — Sử dụng tốt các từ vựng trọng tâm như 感兴趣, 坚持, 顺利通过.",
-            "Mạch lạc & Liên từ": "8.5 / 10 — Liên kết câu tự nhiên bằng 虽然……但是…… và 越来越.",
-        }
-        upgraded_model = (
-            "虽然汉字的笔顺和普通话声调一开始让我觉得颇有挑战，但是我对中文越来越感兴趣。"
-            "为了扎实掌握词汇，我每天不仅坚持跟人工智能导师练习口语，而且会把新学的生词认真地记在笔记本上并反复复习。"
-            "我相信只要持之以恒，今年一定能顺利通过HSK考试。"
-        )
-        upgraded_vi = (
-            "Mặc dù thứ tự nét chữ Hán và thanh điệu tiếng Phổ thông lúc đầu khiến tôi thấy khá thử thách, nhưng tôi ngày càng hứng thú với tiếng Trung. "
-            "Để nắm vững từ vựng một cách chắc chắn, mỗi ngày tôi không những kiên trì luyện khẩu ngữ với gia sư AI mà còn cẩn thận ghi chép các từ mới đã học vào sổ tay và ôn tập lặp lại. "
-            "Tôi tin rằng chỉ cần bền bỉ kiên trì, năm nay nhất định sẽ thuận lợi vượt qua kỳ thi HSK."
-        )
-        count = char_count
-        coach_feedback = (
-            f"Bài viết gồm {char_count} chữ Hán. AI Writing Coach đã kiểm tra chi tiết trật tự câu chữ 把 (bǎ), cặp liên từ và nâng cấp văn phong "
-            "lên chuẩn HSK 3.0 Band 4–5 với thành ngữ '持之以恒 (kiên trì bền bỉ)'."
-        )
+    )
+    overall_100 = eval_result.overall_score_100
+    band = eval_result.estimated_band_or_level
+    rubric_scores = eval_result.rubric_scores
+    coach_feedback = eval_result.coach_feedback_vi
+    upgraded_model = eval_result.upgraded_model_version
+    upgraded_vi = eval_result.upgraded_translation_vi
 
     # Save mistakes into learning_mistakes
     for tag in recorded_tags:
@@ -1464,8 +1426,8 @@ async def evaluate_writing_submission(
         )
     ).scalar_one_or_none()
     if skill:
-        skill.writing_score = min(100.0, round(skill.writing_score + 2.0, 1))
-        skill.grammar_score = min(100.0, round(skill.grammar_score + 1.2, 1))
+        skill.writing_score = _blend_skill_score(skill.writing_score, overall_100)
+        skill.grammar_score = _blend_skill_score(skill.grammar_score, overall_100)
 
     await db.commit()
 
@@ -1482,6 +1444,7 @@ async def evaluate_writing_submission(
         upgraded_translation_vi=upgraded_vi,
         recorded_mistake_tags=recorded_tags,
         xp_awarded=xp,
+        generation_meta=eval_meta,
     )
 
 

@@ -50,9 +50,9 @@ class UserProfile(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         String(10), ForeignKey("languages.code"), nullable=False, default="en"
     )
     daily_goal_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
-    today_studied_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=15)
-    current_streak_days: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    longest_streak_days: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    today_studied_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    current_streak_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    longest_streak_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     last_activity_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     total_xp: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     learning_preferences: Mapped[dict[str, Any]] = mapped_column(

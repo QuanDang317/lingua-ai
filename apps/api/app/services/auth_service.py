@@ -33,44 +33,45 @@ async def initialize_student_learning_state(
         user_id=user.id,
         active_language_code=active_language_code,
         daily_goal_minutes=daily_goal_minutes,
-        today_studied_minutes=10,
-        current_streak_days=1,
-        longest_streak_days=1,
-        last_activity_date=date.today(),
-        total_xp=100,
+        today_studied_minutes=0,
+        current_streak_days=0,
+        longest_streak_days=0,
+        last_activity_date=None,
+        total_xp=0,
     )
     db.add(profile)
 
     en_skill = SkillAssessment(
         user_id=user.id,
         language_code="en",
-        listening_score=62.0,
-        speaking_score=58.0,
-        reading_score=70.0,
-        writing_score=60.0,
-        vocabulary_score=68.0,
-        grammar_score=64.0,
+        listening_score=0.0,
+        speaking_score=0.0,
+        reading_score=0.0,
+        writing_score=0.0,
+        vocabulary_score=0.0,
+        grammar_score=0.0,
         current_level_code="A1",
         cefr_estimate="A1 -> A2",
-        weak_skill_tags=["en_present_simple", "en_connected_speech"],
+        weak_skill_tags=[],
     )
     zh_skill = SkillAssessment(
         user_id=user.id,
         language_code="zh",
-        listening_score=56.0,
-        speaking_score=54.0,
-        reading_score=62.0,
-        writing_score=50.0,
-        vocabulary_score=65.0,
-        grammar_score=59.0,
+        listening_score=0.0,
+        speaking_score=0.0,
+        reading_score=0.0,
+        writing_score=0.0,
+        vocabulary_score=0.0,
+        grammar_score=0.0,
         current_level_code="PINYIN",
         hsk3_estimate="Pinyin & HSK 3.0 Band 1",
         hsk2_estimate="HSK 2.0 Level 1",
-        weak_skill_tags=["zh_tone_3_sandhi", "zh_pinyin_initials_zh_ch_sh"],
+        weak_skill_tags=[],
     )
     db.add_all([en_skill, zh_skill])
 
-    # Unlock the first lesson of each language roadmap and set the rest to locked
+    # Initialize all lessons as unlocked on the open learning roadmap
+    now_utc = datetime.now(timezone.utc)
     for lang_code in ("en", "zh"):
         stmt = (
             select(Lesson, Course, ProficiencyLevel, LearningPath)
@@ -85,8 +86,7 @@ async def initialize_student_learning_state(
             )
         )
         rows = (await db.execute(stmt)).all()
-        for idx, (lesson, course, level, _path) in enumerate(rows):
-            is_first = idx == 0
+        for lesson, course, level, _path in rows:
             db.add(
                 LearningProgress(
                     user_id=user.id,
@@ -94,10 +94,10 @@ async def initialize_student_learning_state(
                     level_id=level.id,
                     course_id=course.id,
                     lesson_id=lesson.id,
-                    status="unlocked" if is_first else "locked",
+                    status="unlocked",
                     best_score=0.0,
                     attempts_count=0,
-                    unlocked_at=datetime.now(timezone.utc) if is_first else None,
+                    unlocked_at=now_utc,
                 )
             )
 

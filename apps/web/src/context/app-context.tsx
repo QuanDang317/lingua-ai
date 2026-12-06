@@ -35,7 +35,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserMe | null>(null);
   const [activeLanguage, setActiveLanguage] = useState<LanguageCode>("zh");
   const [isLoadingAuth, setIsLoadingAuth] = useState<boolean>(true);
-  const [theme, setThemeState] = useState<AppTheme>("dark");
+  const [theme, setThemeState] = useState<AppTheme>("light");
   const [fontSize, setFontSizeState] = useState<AppFontSize>("large");
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
 
@@ -43,7 +43,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const savedTheme = localStorage.getItem("lingua_theme") as AppTheme | null;
-      const initialTheme = savedTheme === "light" ? "light" : "dark";
+      const initialTheme: AppTheme = savedTheme === "dark" ? "dark" : "light";
       setThemeState(initialTheme);
       document.documentElement.setAttribute("data-theme", initialTheme);
       document.documentElement.classList.toggle("dark", initialTheme === "dark");

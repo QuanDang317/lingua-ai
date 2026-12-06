@@ -4,6 +4,8 @@ import uuid
 
 from pydantic import BaseModel, Field
 
+from app.schemas.skills import GenerationMeta
+
 VoiceModeType = Literal[
     "free_talk",
     "daily_scenario",
@@ -43,6 +45,18 @@ class VoiceScenarioPreset(BaseModel):
     opening_line_vi: str
     cue_card: CueCardPrompt | None = None
     sample_utterances: list[SampleUtteranceOption] = Field(default_factory=list)
+    objective: str | None = None
+    target_vocabulary: list[dict[str, Any]] = Field(default_factory=list)
+    generation_meta: GenerationMeta | None = None
+
+
+class GenerateSpeakingScenarioRequest(BaseModel):
+    language_code: Literal["en", "zh"] = "en"
+    mode: str | None = None
+    topic: str | None = None
+    level_code: str | None = None
+    exclude_ids: list[str] = Field(default_factory=list)
+    force_new: bool = False
 
 
 class StartVoiceSessionRequest(BaseModel):
@@ -123,6 +137,63 @@ class ProcessVoiceTurnRequest(BaseModel):
     audio_duration_ms: int = Field(default=3200, ge=300, le=120000)
     speech_speed: float = Field(default=1.0, ge=0.75, le=1.5)
     barge_in_triggered: bool = False
+    client_sent_at_ms: int | None = None
+
+
+class GrammarIssueItem(BaseModel):
+    original: str = ""
+    corrected: str = ""
+    category_tag: str | None = None
+    rule_vi: str = ""
+
+
+class GrammarCorrectionLayer(BaseModel):
+    has_errors: bool = False
+    corrected_text: str = ""
+    issues: list[GrammarIssueItem] = Field(default_factory=list)
+    explanation_vi: str = ""
+
+
+class SemanticFeedbackLayer(BaseModel):
+    relevance_note: str = ""
+    natural_alternatives: list[str] = Field(default_factory=list)
+    coaching_tip_vi: str = ""
+
+
+class TranscriptionLayer(BaseModel):
+    text: str
+    language_code: Literal["en", "zh"]
+    audio_duration_ms: int
+    source: Literal["browser_web_speech_api"] = "browser_web_speech_api"
+
+
+class PronunciationAssessmentLayer(BaseModel):
+    status: Literal["UNSUPPORTED"] = "UNSUPPORTED"
+    acoustic_dsp_available: bool = False
+    overall_score: float | None = None
+    disclaimer: str = (
+        "Acoustic phoneme/F0 DSP pronunciation scoring is UNSUPPORTED in this cascaded "
+        "Browser SpeechRecognition + Gemini LLM pipeline; transcript grammar and semantics are evaluated only."
+    )
+
+
+class StructuredVoiceFeedback(BaseModel):
+    transcription: TranscriptionLayer
+    grammar_correction: GrammarCorrectionLayer
+    semantic_feedback: SemanticFeedbackLayer
+    pronunciation_assessment: PronunciationAssessmentLayer = Field(
+        default_factory=PronunciationAssessmentLayer
+    )
+
+
+class VoiceTurnTelemetry(BaseModel):
+    llm_latency_ms: float = 0.0
+    total_server_ms: float = 0.0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_tokens: int = 0
+    provider: str = "gemini"
+    model: str = ""
 
 
 class ProcessVoiceTurnResponse(BaseModel):
@@ -132,6 +203,8 @@ class ProcessVoiceTurnResponse(BaseModel):
     pronunciation_diagnostic: TurnPronunciationDiagnostic
     grammar_diagnostic: TurnGrammarAndLexicalDiagnostic
     recorded_mistake_tag: str | None = None
+    structured_feedback: StructuredVoiceFeedback | None = None
+    turn_telemetry: VoiceTurnTelemetry | None = None
 
 
 class SuggestedVocabCard(BaseModel):
@@ -167,6 +240,8 @@ class PostSessionDiagnosticReportSchema(BaseModel):
     grammar_and_vocab_corrections: list[dict[str, Any]]
     pronunciation_and_tone_breakdown: list[dict[str, Any]]
     suggested_vocabulary: list[SuggestedVocabCard]
+    structured_feedback: dict[str, Any] | None = None
+    turn_telemetry: dict[str, Any] | None = None
 
 
 class SaveVoiceVocabToFSRSRequest(BaseModel):

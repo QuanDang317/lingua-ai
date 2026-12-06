@@ -166,19 +166,35 @@ def test_login_rate_limit_429_and_refresh_token_revocation() -> None:
         email = user["email"]
 
         # 1) Refresh token rotation revokes refresh_1
-        r_rot = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_1})
+        r_rot = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "http://localhost:3000"},
+            json={"refresh_token": refresh_1},
+        )
         assert r_rot.status_code == 200, r_rot.text
         refresh_2 = r_rot.json()["refresh_token"]
         assert refresh_2 != refresh_1
 
         # Reusing rotated refresh_1 must fail with 401
-        r_replay_1 = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_1})
+        r_replay_1 = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "http://localhost:3000"},
+            json={"refresh_token": refresh_1},
+        )
         assert r_replay_1.status_code == 401
 
         # 2) Logout revokes refresh_2
-        r_logout = client.post("/api/v1/auth/logout", json={"refresh_token": refresh_2})
+        r_logout = client.post(
+            "/api/v1/auth/logout",
+            headers={"Origin": "http://localhost:3000"},
+            json={"refresh_token": refresh_2},
+        )
         assert r_logout.status_code == 200
-        r_replay_2 = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_2})
+        r_replay_2 = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "http://localhost:3000"},
+            json={"refresh_token": refresh_2},
+        )
         assert r_replay_2.status_code == 401
 
         # 3) Login rate limiting enforces 429 after max_attempts_per_email (5)
@@ -364,6 +380,7 @@ def test_websocket_origin_cswsh_cookie_auth_and_malformed_frames() -> None:
 
         sess = client.post(
             "/api/v1/voice/sessions",
+            headers={"Origin": "http://localhost:3000"},
             json={"language_code": "en", "mode": "ielts_speaking"},
         )
         assert sess.status_code == 201
@@ -467,7 +484,11 @@ def test_concurrent_refresh_rotation_handles_integrity_error_as_401(
             raise IntegrityError("INSERT INTO revoked_tokens", {}, Exception("UNIQUE constraint failed"))
 
         monkeypatch.setattr(AsyncSession, "commit", _raising_commit)
-        r_err = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_tok_2})
+        r_err = client.post(
+            "/api/v1/auth/refresh",
+            headers={"Origin": "http://localhost:3000"},
+            json={"refresh_token": refresh_tok_2},
+        )
         monkeypatch.setattr(AsyncSession, "commit", orig_commit)
         assert r_err.status_code == 401
         assert r_err.json()["detail"] == "Refresh token has been revoked"
