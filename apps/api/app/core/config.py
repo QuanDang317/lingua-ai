@@ -1,8 +1,18 @@
 from pathlib import Path
 from typing import Literal
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_ENV_PATH = Path(__file__).resolve().parents[4] / ".env"
+DEFAULT_JWT_SECRET_KEY = "linguaai-super-secret-jwt-key-change-in-production-2026"
+WEAK_JWT_SECRETS = {
+    DEFAULT_JWT_SECRET_KEY,
+    "secret",
+    "changeme",
+    "change-me",
+    "dev-secret",
+    "super-secret",
+}
 
 
 class Settings(BaseSettings):
@@ -24,16 +34,17 @@ class Settings(BaseSettings):
 
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    JWT_SECRET_KEY: str = "linguaai-super-secret-jwt-key-change-in-production-2026"
+    JWT_SECRET_KEY: str = DEFAULT_JWT_SECRET_KEY
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 120
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     LLM_PROVIDER: Literal["gemini", "openai", "adaptive_local"] = "gemini"
     VOICE_REALTIME_PROVIDER: Literal["gemini_live", "openai_realtime", "cascaded"] = "cascaded"
-    PRONUNCIATION_PROVIDER: Literal["azure_speech", "acoustic_dsp"] = "acoustic_dsp"
-    STT_PROVIDER: Literal["whisper", "deepgram", "browser_hybrid"] = "whisper"
-    TTS_PROVIDER: Literal["edge_neural", "openai_tts", "elevenlabs"] = "edge_neural"
+    PRONUNCIATION_PROVIDER: Literal["azure_speech", "text_heuristic_practice", "experimental_stub", "acoustic_dsp"] = "text_heuristic_practice"
+    STT_PROVIDER: Literal["browser_web_speech", "whisper", "deepgram", "browser_hybrid"] = "browser_web_speech"
+    TTS_PROVIDER: Literal["browser_web_speech", "edge_neural", "openai_tts", "elevenlabs"] = "browser_web_speech"
+    ENABLE_UNOFFICIAL_TRANSLATE_FALLBACK: bool = False
 
     GEMINI_API_KEY: str = ""
     GEMINI_MODEL: str = "gemini-2.5-flash"
@@ -47,6 +58,16 @@ class Settings(BaseSettings):
     MAX_VOICE_SESSION_SECONDS: int = 900
     VOICE_CHUNK_MS: int = 100
     GATEKEEPER_PASS_THRESHOLD: float = 80.0
+
+    @model_validator(mode="after")
+    def validate_production_security(self) -> "Settings":
+        if self.APP_ENV.strip().lower() != "development":
+            secret = self.JWT_SECRET_KEY.strip()
+            if len(secret) < 32 or secret in WEAK_JWT_SECRETS or secret.lower() in WEAK_JWT_SECRETS:
+                raise ValueError(
+                    "JWT_SECRET_KEY must be a non-default secret with at least 32 characters when APP_ENV != 'development'."
+                )
+        return self
 
 
 settings = Settings()

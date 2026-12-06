@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import StaticPool
 
 from app.core.config import settings
 
@@ -54,6 +55,8 @@ ACTIVE_DATABASE_URL, ACTIVE_DB_MODE = resolve_database_url()
 engine_kwargs: dict = {"echo": False, "future": True}
 if ACTIVE_DATABASE_URL.startswith("sqlite"):
     engine_kwargs["connect_args"] = {"check_same_thread": False}
+    if ":memory:" in ACTIVE_DATABASE_URL:
+        engine_kwargs["poolclass"] = StaticPool
 else:
     engine_kwargs["pool_pre_ping"] = True
     engine_kwargs["pool_size"] = 10

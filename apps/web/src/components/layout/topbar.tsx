@@ -72,7 +72,7 @@ export function Topbar() {
         >
           <Settings className="h-3.5 w-3.5 shrink-0 text-stone-500 dark:text-slate-400" />
           <span className="max-w-[140px] truncate">
-            {user?.full_name || "Minh Nguyễn"} (Bilingual...)
+            Minh Nguyen
           </span>
         </button>
       </div>

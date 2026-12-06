@@ -66,6 +66,8 @@ class WordOrSyllableAssessment(BaseModel):
 
 class TurnPronunciationDiagnostic(BaseModel):
     language: Literal["en", "zh"]
+    assessment_mode: Literal["text_heuristic_practice"] = "text_heuristic_practice"
+    acoustic_dsp_available: bool = False
     overall_score: float
     accuracy_score: float
     fluency_score: float
@@ -147,6 +149,8 @@ class SuggestedVocabCard(BaseModel):
 class PostSessionDiagnosticReportSchema(BaseModel):
     conversation_id: uuid.UUID
     language_code: Literal["en", "zh"]
+    assessment_mode: Literal["text_heuristic_practice"] = "text_heuristic_practice"
+    acoustic_dsp_available: bool = False
     mode: VoiceModeType
     scenario_title: str
     target_level: str

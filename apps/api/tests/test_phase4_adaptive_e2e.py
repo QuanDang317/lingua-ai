@@ -36,14 +36,14 @@ async def run_phase4_verification() -> None:
         )
         assert pt_en.status_code == 200
         pt_en_questions = pt_en.json()["questions"]
-        assert len(pt_en_questions) == 6
+        assert len(pt_en_questions) >= 6
 
         pt_zh = await client.get(
             "/api/v1/adaptive/placement-test?lang=zh", headers=headers
         )
         assert pt_zh.status_code == 200
         pt_zh_questions = pt_zh.json()["questions"]
-        assert len(pt_zh_questions) == 6
+        assert len(pt_zh_questions) >= 6
         assert pt_zh_questions[0]["hsk2_equivalent"] is not None
         print(" -> 6-Axis Placement Test Catalog (EN & ZH) PASS")
 

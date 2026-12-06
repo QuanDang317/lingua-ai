@@ -21,11 +21,11 @@
 ---
 
 ## 2. Danh sách File đã xây dựng / nâng cấp trong Phase 6
-- [apps/api/app/main.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/main.py): Bổ sung `security_and_timing_middleware`.
-- [apps/api/app/api/v1/router.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/router.py): Bổ sung endpoint `/api/v1/system/diagnostics` kiểm tra 22 bảng và 37 REST/WebSocket routes.
-- [apps/api/tests/run_all_e2e.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/tests/run_all_e2e.py): Trình chạy kiểm thử tổng hợp 6 Phase (`46/46 PASS`).
-- [verify_all.bat](file:///c:/Users/win10/Desktop/Chinese%20+%20English/verify_all.bat): Script Windows Batch chạy kiểm thử toàn dự án với 1 click.
-- [README.md](file:///c:/Users/win10/Desktop/Chinese%20+%20English/README.md): Tài liệu hướng dẫn vận hành toàn diện kèm mục lục 6 file nhật ký riêng biệt.
+- [apps/api/app/main.py](../apps/api/app/main.py): Bổ sung `security_and_timing_middleware`.
+- [apps/api/app/api/v1/router.py](../apps/api/app/api/v1/router.py): Bổ sung endpoint `/api/v1/system/diagnostics` kiểm tra 22 bảng và 37 REST/WebSocket routes.
+- [apps/api/tests/run_all_e2e.py](../apps/api/tests/run_all_e2e.py): Trình chạy kiểm thử tổng hợp 6 Phase (`46/46 PASS`).
+- [verify_all.bat](../verify_all.bat): Script Windows Batch chạy kiểm thử toàn dự án với 1 click.
+- [README.md](../README.md): Tài liệu hướng dẫn vận hành toàn diện kèm mục lục 6 file nhật ký riêng biệt.
 
 ---
 

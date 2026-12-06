@@ -28,15 +28,15 @@
 ## 2. Danh sách File đã xây dựng trong Phase 5
 
 ### Backend (`apps/api`)
-- [apps/api/app/schemas/exams.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/schemas/exams.py): Pydantic v2 schemas cho HSK Cross-Reference Table, MockTestSpec, ExamSectionItem, SubmitMockTestRequest/Response.
-- [apps/api/app/services/exam_service.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/services/exam_service.py): Kho đề thi chuẩn TOEIC, IELTS Academic, HSK 3.0, HSK 2.0, bộ quy đổi thang điểm chính thức và tích hợp lưu lỗi sai vào `learning_mistakes`.
-- [apps/api/app/api/v1/exams.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/exams.py): REST endpoints `/api/v1/exams/overview` và `/api/v1/exams/submit`.
-- [apps/api/app/api/v1/router.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/router.py): Tích hợp router `/exams`.
-- [apps/api/tests/test_phase5_exams_e2e.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/tests/test_phase5_exams_e2e.py): Bộ kiểm thử tự động End-to-End 7 bước cho Phase 5.
+- [apps/api/app/schemas/exams.py](../apps/api/app/schemas/exams.py): Pydantic v2 schemas cho HSK Cross-Reference Table, MockTestSpec, ExamSectionItem, SubmitMockTestRequest/Response.
+- [apps/api/app/services/exam_service.py](../apps/api/app/services/exam_service.py): Kho đề thi chuẩn TOEIC, IELTS Academic, HSK 3.0, HSK 2.0, bộ quy đổi thang điểm chính thức và tích hợp lưu lỗi sai vào `learning_mistakes`.
+- [apps/api/app/api/v1/exams.py](../apps/api/app/api/v1/exams.py): REST endpoints `/api/v1/exams/overview` và `/api/v1/exams/submit`.
+- [apps/api/app/api/v1/router.py](../apps/api/app/api/v1/router.py): Tích hợp router `/exams`.
+- [apps/api/tests/test_phase5_exams_e2e.py](../apps/api/tests/test_phase5_exams_e2e.py): Bộ kiểm thử tự động End-to-End 7 bước cho Phase 5.
 
 ### Frontend (`apps/web`)
-- [apps/web/src/types/index.ts](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/types/index.ts) & [apps/web/src/lib/api.ts](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/lib/api.ts): Bổ sung TypeScript interfaces và API client methods cho `/exams/*`.
-- [apps/web/src/app/(app)/exams/page.tsx](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/app/(app)/exams/page.tsx): Giao diện **Exam Preparation Center & Timed Mock Test Simulator** kèm đồng hồ đếm ngược, phát âm thanh hội thoại TTS, Bảng đối chiếu HSK 3.0 ↔ HSK 2.0 và Lịch sử thi thử.
+- [apps/web/src/types/index.ts](../apps/web/src/types/index.ts) & [apps/web/src/lib/api.ts](../apps/web/src/lib/api.ts): Bổ sung TypeScript interfaces và API client methods cho `/exams/*`.
+- [apps/web/src/app/(app)/exams/page.tsx](../apps/web/src/app/(app)/exams/page.tsx): Giao diện **Exam Preparation Center & Timed Mock Test Simulator** kèm đồng hồ đếm ngược, phát âm thanh hội thoại TTS, Bảng đối chiếu HSK 3.0 ↔ HSK 2.0 và Lịch sử thi thử.
 
 ---
 

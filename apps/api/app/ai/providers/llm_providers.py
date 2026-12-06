@@ -279,12 +279,14 @@ class HybridLLMAdapter(LLMProvider):
         )
 
 
-class AcousticDSPAndPhonemeGrader(PronunciationProvider):
-    """Acoustic & Phonetic pronunciation assessment adapter supporting English IPA & Mandarin Tone/Sandhi."""
+class ExperimentalPronunciationStub(PronunciationProvider):
+    """Explicit experimental stub when no external acoustic speech-scoring provider is configured."""
 
     @property
     def provider_name(self) -> str:
-        return settings.PRONUNCIATION_PROVIDER
+        if settings.PRONUNCIATION_PROVIDER == "azure_speech" and settings.AZURE_SPEECH_KEY:
+            return "azure_speech"
+        return "text_heuristic_practice (experimental_stub)"
 
     async def assess_utterance(
         self,
@@ -293,20 +295,14 @@ class AcousticDSPAndPhonemeGrader(PronunciationProvider):
         spoken_transcript: str,
         audio_metadata: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        if language_code == "zh":
-            return {
-                "language": "zh",
-                "overall_score": 88.5,
-                "tone_accuracy_score": 86.0,
-                "initial_final_score": 91.0,
-                "sandhi_applied_correctly": True,
-                "feedback_vi": "Thanh mẫu quặt lưỡi 'zh/ch/sh' rõ ràng; lưu ý giữ độ ngân của Thanh 1 cao và đều hơn.",
-            }
         return {
-            "language": "en",
-            "overall_score": 89.0,
-            "phoneme_accuracy_score": 88.0,
-            "fluency_score": 90.0,
-            "connected_speech_score": 87.0,
-            "feedback_vi": "Phát âm nguyên âm đôi và trọng âm từ tốt; chú ý bật rõ phụ âm cuối /t/ và /d/.",
+            "status": "experimental_stub",
+            "available": False,
+            "language": language_code,
+            "overall_score": None,
+            "acoustic_metrics_available": False,
+            "message": (
+                "Acoustic phoneme/F0 DSP grading is not implemented; use text-heuristic practice "
+                "or configure an external speech assessment provider."
+            ),
         }

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
@@ -19,7 +20,15 @@ from app.schemas.skills import (
     SubmitWritingEvaluationRequest,
     SubmitWritingEvaluationResponse,
 )
+from app.services.dictionary_service import (
+    DictionaryEntryItem,
+    TranslateAndAnalyzeRequest,
+    TranslateAndAnalyzeResponse,
+    search_dictionary_entries,
+    translate_and_analyze_text,
+)
 from app.services.fsrs_service import get_fsrs_deck_overview, submit_fsrs_card_review
+from app.services.listening_generator_service import generate_dynamic_listening_track
 from app.services.skills_service import (
     evaluate_hanzi_stroke_practice,
     evaluate_writing_submission,
@@ -31,6 +40,47 @@ from app.services.skills_service import (
 )
 
 router = APIRouter()
+
+
+class GenerateListeningTrackRequest(BaseModel):
+    language_code: str = "en"
+    exclude_ids: list[str] = []
+
+
+@router.post("/listening/generate", response_model=ListeningTrackItem)
+async def generate_listening_track_endpoint(
+    payload: GenerateListeningTrackRequest,
+    _current_user: User = Depends(get_current_user),
+) -> ListeningTrackItem:
+    """Generate a brand new dynamic listening exercise with dialogues, blanks, and quiz questions."""
+    return generate_dynamic_listening_track(
+        language_code=payload.language_code,
+        exclude_track_ids=payload.exclude_ids,
+    )
+
+
+@router.get("/dictionary/search", response_model=list[DictionaryEntryItem])
+async def search_dictionary_endpoint(
+    q: str = Query(default=""),
+    lang: str = Query(default="all", pattern="^(all|en|zh)$"),
+    limit: int = Query(default=30, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(get_current_user),
+) -> list[DictionaryEntryItem]:
+    """Search bilingual Chinese & English dictionary by Hanzi, Pinyin, Sino-Vietnamese, English, or Vietnamese."""
+    return await search_dictionary_entries(
+        db=db, query=q, language_code=lang, limit=limit
+    )
+
+
+@router.post("/dictionary/translate", response_model=TranslateAndAnalyzeResponse)
+async def translate_and_analyze_endpoint(
+    payload: TranslateAndAnalyzeRequest,
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(get_current_user),
+) -> TranslateAndAnalyzeResponse:
+    """Translate Chinese, English, or Vietnamese words/sentences with Pinyin/IPA and word-by-word breakdown."""
+    return await translate_and_analyze_text(db=db, payload=payload)
 
 
 @router.get("/listening/tracks", response_model=list[ListeningTrackItem])

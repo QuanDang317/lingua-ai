@@ -11,6 +11,7 @@ import {
   GraduationCap,
   Headphones,
   Home,
+  Languages,
   Mic,
   PenTool,
   Settings,
@@ -48,6 +49,11 @@ const NAV_ITEMS = [
     label: "Luyện viết",
     href: "/writing",
     icon: PenTool,
+  },
+  {
+    label: "Tra từ & Dịch câu",
+    href: "/dictionary",
+    icon: Languages,
   },
   {
     label: "Sổ từ vựng",

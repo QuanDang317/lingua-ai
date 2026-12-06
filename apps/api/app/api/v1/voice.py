@@ -1,15 +1,19 @@
 from typing import Any
 import uuid
 
-import httpx
-from fastapi import APIRouter, Depends, Query, Response, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user
-from app.core.database import AsyncSessionLocal, get_db
-from app.core.security import decode_token
+from app.ai.factory import AIProviderFactory
+from app.api.deps import ACCESS_COOKIE_NAME, get_current_user
+import app.core.database as db_core
+from app.core.database import get_db
+from app.core.security import decode_access_token
 from app.models.user import User
+from app.models.voice import AIConversation
 from app.schemas.voice import (
     PostSessionDiagnosticReportSchema,
     ProcessVoiceTurnRequest,
@@ -20,6 +24,7 @@ from app.schemas.voice import (
     VoiceScenarioPreset,
     VoiceSessionDetailResponse,
 )
+from app.services.speaking_generator_service import generate_dynamic_speaking_scenario
 from app.services.voice_service import (
     complete_session_and_build_report,
     get_voice_session_detail,
@@ -31,37 +36,57 @@ from app.services.voice_service import (
 
 router = APIRouter(prefix="/voice", tags=["AI Voice Tutor & Speaking Studio"])
 
-_TTS_CACHE: dict[str, bytes] = {}
 
+class GenerateSpeakingScenarioRequest(BaseModel):
+    language_code: str = "en"
+    mode: str | None = None
+    exclude_ids: list[str] = []
+
+
+@router.post("/generate-scenario", response_model=VoiceScenarioPreset)
+async def generate_speaking_scenario_endpoint(
+    payload: GenerateSpeakingScenarioRequest,
+    _current_user: User = Depends(get_current_user),
+) -> VoiceScenarioPreset:
+    """Generate a brand-new dynamic speaking practice scenario with cue cards and native prompts."""
+    return generate_dynamic_speaking_scenario(
+        language_code=payload.language_code,
+        target_mode=payload.mode,
+        exclude_scenario_ids=payload.exclude_ids,
+    )
 
 @router.get("/tts")
 async def tts_synthesize_endpoint(
     text: str = Query(..., min_length=1, max_length=500),
     lang: str = Query("zh", pattern="^(en|zh)$"),
-) -> Response:
-    """High-fidelity Text-to-Speech stream supporting Chinese Mandarin and English."""
-    clean_text = text.strip()
-    cache_key = f"{lang}:{clean_text}"
-    if cache_key in _TTS_CACHE:
-        return Response(content=_TTS_CACHE[cache_key], media_type="audio/mpeg")
+) -> JSONResponse:
+    """Server-side neural TTS is an unconfigured experimental stub; browser Web Speech API handles client audio."""
+    _ = (text, lang)
+    return JSONResponse(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        content={
+            "status": "experimental_stub",
+            "available": False,
+            "detail": (
+                "Server-side neural TTS synthesis is not implemented; "
+                "client playback uses the browser Web Speech API when supported."
+            ),
+        },
+    )
 
-    tl = "zh-CN" if lang == "zh" else "en"
-    url = f"https://translate.google.com/translate_tts?ie=UTF-8&tl={tl}&client=tw-ob&q={clean_text}"
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-    }
 
-    try:
-        async with httpx.AsyncClient(timeout=8.0) as client:
-            resp = await client.get(url, headers=headers)
-            if resp.status_code == 200 and len(resp.content) > 0:
-                if len(_TTS_CACHE) < 1000:
-                    _TTS_CACHE[cache_key] = resp.content
-                return Response(content=resp.content, media_type="audio/mpeg")
-    except Exception:
-        pass
-
-    return Response(content=b"", media_type="audio/mpeg", status_code=204)
+@router.get("/pronunciation-status")
+async def pronunciation_status_endpoint(
+    lang: str = Query("en", pattern="^(en|zh)$"),
+    _current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Report honest availability of acoustic phoneme/F0 DSP grading (experimental stub unless external provider configured)."""
+    provider = AIProviderFactory.get_pronunciation_provider()
+    return await provider.assess_utterance(
+        language_code=lang,
+        reference_text="",
+        spoken_transcript="",
+    )
 
 
 @router.get("/scenarios", response_model=list[VoiceScenarioPreset])
@@ -138,40 +163,98 @@ async def save_vocab_to_fsrs_endpoint(
     )
 
 
+def _extract_ws_credentials(websocket: WebSocket) -> tuple[str | None, str | None]:
+    """Extract access token from Authorization header, Sec-WebSocket-Protocol, or HttpOnly cookie."""
+    auth_header = websocket.headers.get("authorization", "")
+    if auth_header.lower().startswith("bearer "):
+        tok = auth_header[7:].strip()
+        if tok:
+            return tok, None
+
+    proto_header = websocket.headers.get("sec-websocket-protocol", "")
+    if proto_header:
+        parts = [p.strip() for p in proto_header.split(",") if p.strip()]
+        if len(parts) >= 2 and parts[0].lower() == "bearer":
+            return parts[1], parts[0]
+
+    cookie_token = websocket.cookies.get(ACCESS_COOKIE_NAME)
+    if cookie_token:
+        return cookie_token, None
+
+    return None, None
+
+
 @router.websocket("/ws/{conversation_id}")
 async def voice_realtime_websocket_endpoint(
     websocket: WebSocket,
     conversation_id: uuid.UUID,
-    token: str | None = Query(default=None),
 ) -> None:
     """
-    Real-Time Bidirectional Voice WebSocket Gateway:
-    - Authenticates JWT handshake token.
-    - Supports `client.audio_chunk`, `client.barge_in` (<30ms interruption), `client.utterance`, and `ping`.
-    - Streams back `server.state_change`, `server.barge_in_ack`, `server.tutor_reply` (Path A), and `server.turn_diagnostic` (Path B).
+    Bidirectional Speaking Practice WebSocket Gateway:
+    - Rejects URL query-string `?token=` and unauthenticated/non-access tokens BEFORE `accept()`.
+    - Verifies user identity and `conversation_id` ownership BEFORE `accept()`.
+    - Supports `client.audio_chunk`, `client.barge_in`, `client.utterance`, and `ping`.
     """
-    if not token:
+    if "token" in websocket.query_params:
         await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION, reason="Missing JWT token"
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Query-string JWT authentication is disabled",
+        )
+        return
+
+    raw_token, accepted_subprotocol = _extract_ws_credentials(websocket)
+    if not raw_token:
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Missing access token",
         )
         return
 
     try:
-        decoded = decode_token(token)
+        decoded = decode_access_token(raw_token)
         user_id = uuid.UUID(str(decoded["sub"]))
     except Exception:
         await websocket.close(
-            code=status.WS_1008_POLICY_VIOLATION, reason="Invalid JWT token"
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Invalid or non-access JWT token",
         )
         return
 
-    await websocket.accept()
+    async with db_core.AsyncSessionLocal() as db:
+        user = (
+            await db.execute(
+                select(User).where(User.id == user_id, User.is_active.is_(True))
+            )
+        ).scalar_one_or_none()
+        if not user:
+            await websocket.close(
+                code=status.WS_1008_POLICY_VIOLATION,
+                reason="Invalid or inactive user",
+            )
+            return
+
+        conv = (
+            await db.execute(
+                select(AIConversation).where(
+                    AIConversation.id == conversation_id,
+                    AIConversation.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not conv:
+            await websocket.close(
+                code=status.WS_1008_POLICY_VIOLATION,
+                reason="Conversation not found or access denied",
+            )
+            return
+
+    await websocket.accept(subprotocol=accepted_subprotocol)
     await websocket.send_json(
         {
             "type": "server.connected",
             "conversation_id": str(conversation_id),
             "tutor_state": "idle",
-            "message": "Connected to LinguaAI Dual-Path Voice Gateway",
+            "message": "Connected to LinguaAI Speaking Practice Gateway",
         }
     )
 
@@ -185,7 +268,6 @@ async def voice_realtime_websocket_endpoint(
                 continue
 
             if event_type == "client.barge_in":
-                # Immediate interruption acknowledgment (<30ms)
                 await websocket.send_json(
                     {
                         "type": "server.barge_in_ack",
@@ -196,7 +278,6 @@ async def voice_realtime_websocket_endpoint(
                 continue
 
             if event_type == "client.audio_chunk":
-                # Acknowledge streaming audio chunk & VAD state
                 await websocket.send_json(
                     {
                         "type": "server.vad_ack",
@@ -215,14 +296,7 @@ async def voice_realtime_websocket_endpoint(
                     {"type": "server.state_change", "tutor_state": "processing"}
                 )
 
-                async with AsyncSessionLocal() as db:
-                    user_exists = (
-                        await db.execute(select(User).where(User.id == user_id))
-                    ).scalar_one_or_none()
-                    if not user_exists:
-                        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-                        return
-
+                async with db_core.AsyncSessionLocal() as db:
                     turn_res = await process_voice_turn(
                         db=db,
                         user_id=user_id,
@@ -234,7 +308,7 @@ async def voice_realtime_websocket_endpoint(
                         ),
                     )
 
-                # Path A: Immediate Conversational Reply
+                # Path A: Conversational Reply
                 await websocket.send_json(
                     {
                         "type": "server.tutor_reply",
@@ -244,7 +318,7 @@ async def voice_realtime_websocket_endpoint(
                     }
                 )
 
-                # Path B: Acoustic Phoneme/Tone & Grammar Diagnostic Push
+                # Path B: Deterministic Text-Heuristic & Grammar Diagnostic Push
                 await websocket.send_json(
                     {
                         "type": "server.turn_diagnostic",

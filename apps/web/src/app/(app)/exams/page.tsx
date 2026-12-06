@@ -40,6 +40,8 @@ export default function ExamPreparationCenterPage() {
     null
   );
   const [showHskMapping, setShowHskMapping] = useState<boolean>(true);
+  const [systemFilter, setSystemFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState<string>("");
 
   const loadOverview = async () => {
     setLoading(true);
@@ -59,6 +61,8 @@ export default function ExamPreparationCenterPage() {
     setAnswers({});
     setElapsedSeconds(0);
     setTimerRunning(false);
+    setSystemFilter("all");
+    setSearchQuery("");
     loadOverview();
   }, [activeLanguage]);
 
@@ -219,47 +223,133 @@ export default function ExamPreparationCenterPage() {
         </div>
       )}
 
-      {/* Mock Test Selector Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {overview.mock_tests.map((mt) => {
-          const isChosen = selectedTest?.mock_test_id === mt.mock_test_id;
-          return (
-            <button
-              key={mt.mock_test_id}
-              onClick={() => {
-                setSelectedTest(mt);
-                setAnswers({});
-                setExamResult(null);
-                setElapsedSeconds(0);
-                setTimerRunning(false);
-              }}
-              className={`text-left p-5 rounded-xl border transition space-y-2 ${
-                isChosen
-                  ? "bg-teal-50/70 dark:bg-teal-950/40 border-[#0F766E] shadow-none"
-                  : "bg-white dark:bg-slate-900 border-stone-200 dark:border-slate-800 hover:border-stone-300 shadow-none"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="px-2.5 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-600/25 text-[#0F766E] dark:text-teal-300 text-xs font-bold">
-                  {mt.exam_system}
-                </span>
-                <span className="text-xs font-mono text-amber-700 dark:text-amber-300 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  {mt.duration_minutes} phút • {mt.total_questions} câu trọng tâm
-                </span>
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">{mt.title}</h3>
-              <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed">
-                {mt.subtitle_vi}
-              </p>
-              {mt.hsk_standard_badge && (
-                <div className="inline-block px-2.5 py-1 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border border-stone-200 dark:border-slate-700 text-[11px] font-semibold">
-                  {mt.hsk_standard_badge}
-                </div>
-              )}
-            </button>
-          );
-        })}
+      {/* Mock Test Selector Cards with Filter & Search (52+ Mock Tests) */}
+      <div className="rounded-xl bg-white dark:bg-slate-900 border border-stone-200 dark:border-slate-800 p-5 space-y-4 shadow-none">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-slate-800 pb-3.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-bold text-slate-900 dark:text-white">
+              Kho Đề Thi Thực Chiến ({overview.mock_tests.length} bộ đề):
+            </span>
+            {(activeLanguage === "en"
+              ? [
+                  { id: "all", label: `Tất cả (${overview.mock_tests.length})` },
+                  { id: "TOEIC", label: "ETS TOEIC 2024 (12 đề)" },
+                  { id: "IELTS", label: "Cambridge IELTS Academic (14 đề)" },
+                ]
+              : [
+                  { id: "all", label: `Tất cả (${overview.mock_tests.length})` },
+                  { id: "HSK30", label: "HSK 3.0 Chuẩn Mới (Bands 1–9)" },
+                  { id: "HSK1_2_3", label: "Đề thật HSK 1–3 (Hanban)" },
+                  { id: "HSK4_5_6", label: "Đề thật HSK 4–6 (Hanban)" },
+                ]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSystemFilter(tab.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+                  systemFilter === tab.id
+                    ? "bg-[#0F766E] text-white border-[#0F766E]"
+                    : "bg-stone-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-stone-200 dark:border-slate-800 hover:border-stone-300"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              activeLanguage === "zh"
+                ? "Tìm mã đề (VD: H11006, H11440, HSK 3.0)..."
+                : "Tìm bộ đề (VD: TOEIC Test 05, Cambridge 12)..."
+            }
+            className="w-full sm:w-64 rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950 px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:border-[#0F766E] focus:outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 max-h-[420px] overflow-y-auto pr-1">
+          {overview.mock_tests
+            .filter((mt) => {
+              if (systemFilter === "TOEIC" && !mt.exam_code.includes("TOEIC"))
+                return false;
+              if (systemFilter === "IELTS" && !mt.exam_code.includes("IELTS"))
+                return false;
+              if (systemFilter === "HSK30" && !mt.exam_code.includes("HSK30"))
+                return false;
+              if (
+                systemFilter === "HSK1_2_3" &&
+                !(
+                  mt.exam_code.includes("HSK1") ||
+                  mt.exam_code.includes("HSK2") ||
+                  mt.exam_code.includes("HSK3_")
+                )
+              )
+                return false;
+              if (
+                systemFilter === "HSK4_5_6" &&
+                !(
+                  mt.exam_code.includes("HSK4") ||
+                  mt.exam_code.includes("HSK5") ||
+                  mt.exam_code.includes("HSK6")
+                )
+              )
+                return false;
+              if (searchQuery.trim()) {
+                const q = searchQuery.toLowerCase();
+                return (
+                  mt.title.toLowerCase().includes(q) ||
+                  mt.exam_code.toLowerCase().includes(q) ||
+                  mt.subtitle_vi.toLowerCase().includes(q)
+                );
+              }
+              return true;
+            })
+            .map((mt) => {
+              const isChosen = selectedTest?.mock_test_id === mt.mock_test_id;
+              return (
+                <button
+                  key={mt.mock_test_id}
+                  onClick={() => {
+                    setSelectedTest(mt);
+                    setAnswers({});
+                    setExamResult(null);
+                    setElapsedSeconds(0);
+                    setTimerRunning(false);
+                  }}
+                  className={`text-left p-4 rounded-xl border transition space-y-2 ${
+                    isChosen
+                      ? "bg-teal-50/70 dark:bg-teal-950/40 border-[#0F766E] shadow-none"
+                      : "bg-stone-50/50 dark:bg-slate-950/70 border-stone-200 dark:border-slate-800 hover:border-stone-300 shadow-none"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-600/25 text-[#0F766E] dark:text-teal-300 text-[11px] font-bold truncate">
+                      {mt.exam_system}
+                    </span>
+                    <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300 flex items-center gap-1 shrink-0">
+                      <Clock className="w-3 h-3" />
+                      {mt.duration_minutes}p • {mt.total_questions} câu
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                    {mt.title}
+                  </h3>
+                  <p className="text-xs text-stone-600 dark:text-slate-300 leading-relaxed line-clamp-2">
+                    {mt.subtitle_vi}
+                  </p>
+                  {mt.hsk_standard_badge && (
+                    <div className="inline-block px-2 py-0.5 rounded-md bg-stone-100 dark:bg-slate-800 text-stone-700 dark:text-slate-300 border border-stone-200 dark:border-slate-700 text-[10px] font-semibold">
+                      {mt.hsk_standard_badge}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
+        </div>
       </div>
 
       {/* Main Simulator & Attempt History Grid */}
@@ -454,7 +544,7 @@ export default function ExamPreparationCenterPage() {
                   )}
                 </div>
 
-                <p className="text-xs text-slate-200 leading-relaxed bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <p className="text-xs text-slate-700 dark:text-slate-200 leading-relaxed bg-stone-50 dark:bg-slate-950 p-3 rounded-xl border border-stone-200 dark:border-slate-800">
                   {examResult.ai_diagnostic_summary_vi}
                 </p>
 
@@ -465,19 +555,19 @@ export default function ExamPreparationCenterPage() {
                       key={fb.question_id}
                       className={`p-3 rounded-xl border text-xs space-y-1 ${
                         fb.is_correct
-                          ? "bg-emerald-950/25 border-emerald-500/30"
-                          : "bg-rose-950/25 border-rose-500/30"
+                          ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950/25 dark:border-emerald-500/30"
+                          : "bg-rose-50 border-rose-200 dark:bg-rose-950/25 dark:border-rose-500/30"
                       }`}
                     >
-                      <div className="flex items-center gap-1.5 font-bold text-white">
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
                         {fb.is_correct ? (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                         ) : (
-                          <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
                         )}
                         {fb.part_or_section}
                       </div>
-                      <div className="text-slate-300">{fb.explanation_vi}</div>
+                      <div className="text-slate-700 dark:text-slate-300">{fb.explanation_vi}</div>
                     </div>
                   ))}
                 </div>
@@ -485,13 +575,13 @@ export default function ExamPreparationCenterPage() {
             )}
 
             {/* Recent Exam Attempts History */}
-            <div className="rounded-2xl bg-slate-900/90 border border-slate-800 p-5 space-y-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <History className="w-4 h-4 text-amber-400" />
+            <div className="rounded-xl bg-white dark:bg-slate-900/90 border border-stone-200 dark:border-slate-800 p-5 space-y-3 shadow-none">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <History className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                 Lịch Sử Thi Thử Gần Đây ({overview.recent_attempts.length})
               </h3>
               {overview.recent_attempts.length === 0 ? (
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-stone-500 dark:text-slate-400">
                   Chưa có lượt thi thử nào. Hãy hoàn thành bài thi thử bên trái để nhận bảng điểm quy đổi!
                 </p>
               ) : (
@@ -499,16 +589,16 @@ export default function ExamPreparationCenterPage() {
                   {overview.recent_attempts.map((att) => (
                     <div
                       key={att.attempt_id}
-                      className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-1 text-xs"
+                      className="p-3 rounded-xl bg-stone-50 dark:bg-slate-950/80 border border-stone-200 dark:border-slate-800 space-y-1 text-xs"
                     >
-                      <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                      <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
                         <Award className="w-3.5 h-3.5" />
                         {att.converted_score_display}
                       </div>
-                      <div className="text-slate-300 truncate">
+                      <div className="text-slate-800 dark:text-slate-300 truncate font-medium">
                         {att.test_title}
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-stone-500 dark:text-slate-500">
                         Độ chính xác: {att.raw_score_percent}% • Thời gian:{" "}
                         {Math.round(att.duration_seconds / 60)} phút
                       </div>

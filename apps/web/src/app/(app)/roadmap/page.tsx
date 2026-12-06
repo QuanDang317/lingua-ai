@@ -6,7 +6,6 @@ import {
   AlertCircle,
   BookOpen,
   CheckCircle2,
-  Lock,
   Play,
   ShieldCheck,
   Unlock,
@@ -67,31 +66,30 @@ export default function LearningRoadmapPage() {
     switch (lesson.status) {
       case "completed":
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-            <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+            <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
             Đạt ({lesson.best_score}%)
           </span>
         );
       case "needs_remediation":
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-300">
-            <AlertCircle className="h-3 w-3 text-rose-400" />
+          <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:text-rose-300">
+            <AlertCircle className="h-3 w-3 text-rose-600 dark:text-rose-400" />
             Ôn bù ({lesson.best_score}%)
           </span>
         );
-      case "unlocked":
       case "in_progress":
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-600/25 px-2 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-teal-300">
-            <Unlock className="h-3 w-3 text-[#0F766E] dark:text-teal-400" />
-            Mở khóa
+          <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+            <Play className="h-3 w-3 text-amber-600 fill-amber-600" />
+            Đang học
           </span>
         );
       default:
         return (
-          <span className="inline-flex items-center gap-1 rounded-md bg-slate-800/80 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-            <Lock className="h-3 w-3 text-slate-500" />
-            Khóa
+          <span className="inline-flex items-center gap-1 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-600/25 px-2 py-0.5 text-[10px] font-bold text-[#0F766E] dark:text-teal-300">
+            <Unlock className="h-3 w-3 text-[#0F766E] dark:text-teal-400" />
+            Sẵn sàng học
           </span>
         );
     }
@@ -105,7 +103,7 @@ export default function LearningRoadmapPage() {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-md bg-teal-50 dark:bg-teal-950/40 border border-teal-600/25 px-2.5 py-0.5 text-xs font-semibold text-[#0F766E] dark:text-teal-400">
               <ShieldCheck className="h-3.5 w-3.5 text-[#0F766E] dark:text-teal-400" />
-              <span>Lộ trình bài học bài bản</span>
+              <span>Lộ trình học tập mở (Tự do lựa chọn bài học)</span>
             </div>
             <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
               {roadmap.path_title}
@@ -146,17 +144,12 @@ export default function LearningRoadmapPage() {
         )}
       </div>
 
-      {/* Sequential Levels List */}
+      {/* Open Learning Levels List */}
       <div className="space-y-5">
         {roadmap.levels.map((level) => (
           <section
             key={level.id}
-            className={cn(
-              "rounded-xl border p-5 transition-all shadow-none",
-              level.is_unlocked
-                ? "border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900"
-                : "border-stone-200/60 dark:border-slate-800/50 bg-stone-50/50 dark:bg-slate-950/50 opacity-60"
-            )}
+            className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 transition-all shadow-none"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 dark:border-slate-800/80 pb-3">
               <div className="flex items-center gap-2.5">
@@ -179,7 +172,7 @@ export default function LearningRoadmapPage() {
               </div>
 
               <div className="text-right">
-                <span className="text-xs font-bold text-emerald-400">
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
                   {level.completion_percent}% Hoàn thành
                 </span>
               </div>
@@ -188,38 +181,28 @@ export default function LearningRoadmapPage() {
             {/* Courses / Lessons */}
             {level.courses.map((course) => (
               <div key={course.id} className="mt-4 space-y-3">
-                <div className="text-xs font-bold text-slate-400">
-                  {course.title} ({course.completed_lessons}/{course.total_lessons})
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {course.title} ({course.completed_lessons}/{course.total_lessons} bài)
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
                   {course.lessons.map((lesson) => {
-                    const isLocked = lesson.status === "locked";
+                    const isCompleted = lesson.status === "completed";
                     return (
                       <div
                         key={lesson.id}
-                        className={cn(
-                          "flex flex-col justify-between rounded-xl border p-3.5 transition",
-                          isLocked
-                            ? "border-stone-200/60 dark:border-slate-800/60 bg-stone-50/50 dark:bg-slate-950/60 text-stone-400 dark:text-slate-500"
-                            : "border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-950/80 hover:border-[#0F766E]/50 shadow-none"
-                        )}
+                        className="flex flex-col justify-between rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-950/80 hover:border-[#0F766E]/50 p-3.5 transition shadow-none"
                       >
                         <div className="space-y-2">
                           <div className="flex items-center justify-between">
                             {renderLessonStatusBadge(lesson)}
                             {lesson.is_gatekeeper && (
-                              <span className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">
-                                Gatekeeper
+                              <span className="rounded bg-teal-500/10 border border-teal-500/25 px-1.5 py-0.5 text-[9px] font-bold text-teal-700 dark:text-teal-300">
+                                Trọng tâm
                               </span>
                             )}
                           </div>
-                          <h4
-                            className={cn(
-                              "text-xs font-bold line-clamp-1",
-                              isLocked ? "text-stone-400 dark:text-slate-400" : "text-slate-900 dark:text-white"
-                            )}
-                          >
+                          <h4 className="text-xs font-bold line-clamp-1 text-slate-900 dark:text-white">
                             {lesson.title}
                           </h4>
                           <p className="text-[11px] text-stone-500 dark:text-slate-400 line-clamp-2 leading-relaxed">
@@ -231,28 +214,22 @@ export default function LearningRoadmapPage() {
                           <span className="text-stone-400 dark:text-slate-500 font-mono">
                             {lesson.estimated_minutes}p • +{lesson.xp_reward}XP
                           </span>
-                          {isLocked ? (
-                            <span className="text-stone-400 dark:text-slate-500 flex items-center gap-1 text-[10px]">
-                              <Lock className="h-3 w-3" /> Khóa
-                            </span>
-                          ) : (
-                            <Link
-                              href={`/lessons/${lesson.id}`}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#0F766E] hover:bg-teal-800 px-2.5 py-1 text-[11px] font-bold text-white transition shadow-none"
-                            >
-                              {lesson.status === "completed" ? (
-                                <>
-                                  <BookOpen className="h-3 w-3" />
-                                  <span>Ôn</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Play className="h-3 w-3 fill-white" />
-                                  <span>Học</span>
-                                </>
-                              )}
-                            </Link>
-                          )}
+                          <Link
+                            href={`/lessons/${lesson.id}`}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#0F766E] hover:bg-teal-800 px-3 py-1 text-[11px] font-bold text-white transition shadow-none"
+                          >
+                            {isCompleted ? (
+                              <>
+                                <BookOpen className="h-3 w-3" />
+                                <span>Ôn tập</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play className="h-3 w-3 fill-white" />
+                                <span>Học ngay</span>
+                              </>
+                            )}
+                          </Link>
                         </div>
                       </div>
                     );

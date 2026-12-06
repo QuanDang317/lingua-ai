@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Info,
+  Loader2,
+  Sparkles,
 } from "lucide-react";
 import { useApp } from "@/context/app-context";
 import { apiClient } from "@/lib/api";
@@ -53,6 +55,38 @@ export default function SmartListeningLabPage() {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [diagnosticResult, setDiagnosticResult] =
     useState<SubmitListeningExerciseResponse | null>(null);
+  const [generatingNewTrack, setGeneratingNewTrack] = useState<boolean>(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+
+  const handleGenerateNewExercise = async () => {
+    setGeneratingNewTrack(true);
+    setGenerateError(null);
+    stopAudio();
+    try {
+      const existingIds = tracks.map((t) => t.track_id);
+      const newTrack = await apiClient.generateListeningTrack(
+        activeLanguage,
+        existingIds
+      );
+      setTracks((prev) => [
+        newTrack,
+        ...prev.filter((t) => t.track_id !== newTrack.track_id),
+      ]);
+      setSelectedTrack(newTrack);
+      setDictationAnswers({});
+      setQuizAnswers({});
+      setDiagnosticResult(null);
+      setPlayingIndex(null);
+      setLoopSentenceIndex(null);
+    } catch (err: unknown) {
+      console.error("Failed to generate new listening exercise:", err);
+      setGenerateError(
+        "Không thể sinh bài luyện nghe mới lúc này. Vui lòng bấm thử lại."
+      );
+    } finally {
+      setGeneratingNewTrack(false);
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -199,7 +233,35 @@ export default function SmartListeningLabPage() {
               </div>
             </button>
           ))}
+
+          <button
+            type="button"
+            disabled={generatingNewTrack}
+            onClick={handleGenerateNewExercise}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition bg-[#F0FDF4] dark:bg-teal-950/60 text-[#0F766E] dark:text-teal-300 border border-[#0F766E]/40 hover:bg-[#CCFBF1] disabled:opacity-50 shadow-none shrink-0"
+            title="Tự động tạo một bài luyện nghe mới với hội thoại và câu hỏi khác biệt"
+          >
+            {generatingNewTrack ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Sparkles className="w-3.5 h-3.5" />
+            )}
+            <span>{generatingNewTrack ? "Đang tạo bài mới..." : "Luyện tập tiếp (New Exercise)"}</span>
+          </button>
         </div>
+
+        {generateError && (
+          <div className="flex items-center justify-between p-3 rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300">
+            <span>{generateError}</span>
+            <button
+              type="button"
+              onClick={handleGenerateNewExercise}
+              className="font-bold underline ml-2"
+            >
+              Thử lại
+            </button>
+          </div>
+        )}
       </div>
 
       {selectedTrack && (
@@ -642,6 +704,36 @@ export default function SmartListeningLabPage() {
                       </p>
                     </div>
                   ))}
+                </div>
+
+                {/* Continuous Practice Prompt & New Exercise Button */}
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-4 rounded-xl border border-teal-200 dark:border-teal-800 bg-[#F0FDF4] dark:bg-teal-950/40 mt-4">
+                  <div>
+                    <h5 className="text-xs font-bold text-[#0F766E] dark:text-teal-300">
+                      Hoàn thành bài luyện nghe! Tiếp tục nâng cao phản xạ?
+                    </h5>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5">
+                      Hệ thống tự động sinh bài nghe mới với đoạn hội thoại, bài điền từ và trắc nghiệm khác biệt.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={generatingNewTrack}
+                    onClick={handleGenerateNewExercise}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#0F766E] hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white transition shadow-none disabled:opacity-50 shrink-0"
+                  >
+                    {generatingNewTrack ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Đang tạo bài mới...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>Luyện tập tiếp (New Exercise)</span>
+                      </>
+                    )}
+                  </button>
                 </div>
               </div>
             )}

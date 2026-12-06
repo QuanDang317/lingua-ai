@@ -16,9 +16,10 @@ logger = logging.getLogger(__name__)
 
 class DualPathVoiceEngine:
     """
-    Implements LinguaAI's Dual-Path Real-Time Voice Processing:
-    - Path A (Synchronous): Low-latency conversational reply using Implicit Recasting + Active Mistake Memory.
-    - Path B (Asynchronous): Acoustic Phoneme (EN) / Tone & Sandhi (ZH) assessment + Grammar/Lexical diagnostic.
+    Implements LinguaAI's Dual-Path Speaking Practice Engine:
+    - Path A (Synchronous): Conversational reply using Implicit Recasting + Active Mistake Memory.
+    - Path B (Deterministic Text Heuristic): Grammar, word-order, and target-text pattern practice
+      (no server-side acoustic F0/Whisper DSP grading).
     """
 
     async def generate_synchronous_tutor_reply(
@@ -142,10 +143,23 @@ class DualPathVoiceEngine:
         user_text: str,
         audio_duration_ms: int,
     ) -> tuple[TurnPronunciationDiagnostic, TurnGrammarAndLexicalDiagnostic]:
-        """Path B: Non-blocking acoustic phoneme/tone & grammar/lexical analysis."""
+        """Path B: Deterministic text-heuristic grammar, sandhi-rule & pacing analysis."""
         if language_code == "zh":
             return self._analyze_chinese_turn(user_text, audio_duration_ms)
         return self._analyze_english_turn(user_text, audio_duration_ms)
+
+    @staticmethod
+    def _compute_text_heuristic_scores(
+        token_count: int,
+        wpm: int,
+        has_mistake: bool,
+        target_wpm: int = 125,
+    ) -> tuple[float, float, float, float]:
+        """Compute deterministic text-practice scores from transcript size, rule matches, and WPM."""
+        base_rule = 70.0 if has_mistake else min(96.0, round(78.0 + min(token_count, 18) * 1.0, 1))
+        fluency_score = round(max(60.0, min(95.0, 95.0 - abs(wpm - target_wpm) * 0.35)), 1)
+        overall_score = round((base_rule + fluency_score) / 2.0, 1)
+        return overall_score, base_rule, fluency_score, base_rule
 
     def _analyze_chinese_turn(
         self, user_text: str, audio_duration_ms: int
@@ -192,26 +206,29 @@ class DualPathVoiceEngine:
                 "Lưu ý Biến điệu Thanh 3 (3+3 -> 2+3): Cụm '你好' và '很好' có hai Thanh 3 đi liền nhau nên âm tiết đầu phải đọc thành Thanh 2 ('ní hǎo', 'hén hǎo')."
             )
 
-        # Build syllable/tone acoustic assessment
+        overall_pron, rule_score, fluency_score, pattern_score = self._compute_text_heuristic_scores(
+            token_count=len(cleaned),
+            wpm=wpm,
+            has_mistake=has_mistake,
+            target_wpm=120,
+        )
+
+        # Build deterministic text-heuristic feedback tokens (no acoustic DSP claim)
         tokens: list[WordOrSyllableAssessment] = []
-        sandhi_ok = True
-        tone_score = 90.0
+        sandhi_ok = not (has_mistake and category_tag == "zh_tone_3_sandhi")
 
         if "你好" in cleaned or "很好" in cleaned:
             tokens.append(
                 WordOrSyllableAssessment(
                     token="你好 / 很好",
                     expected_phonetic="ní hǎo / hén hǎo (Sandhi 2+3)",
-                    observed_phonetic="nǐ hǎo (3+3)" if has_mistake else "ní hǎo (2+3)",
-                    accuracy_score=74.0 if has_mistake else 92.0,
-                    status="warning" if has_mistake else "good",
-                    issue_type="Third Tone Sandhi (3+3 -> 2+3)",
-                    tip_vi="Hạ nhẹ rồi nâng giọng lên Thanh 2 ở âm tiết đầu tiên trước khi xuống Thanh 3.",
+                    observed_phonetic="nǐ hǎo (3+3 rule hint)" if not sandhi_ok else "ní hǎo (2+3)",
+                    accuracy_score=rule_score,
+                    status="warning" if not sandhi_ok else "good",
+                    issue_type="Third Tone Sandhi Rule (3+3 -> 2+3)",
+                    tip_vi="Quy tắc biến điệu trên văn bản: âm tiết Thanh 3 đầu tiên đọc nâng thành Thanh 2 trước Thanh 3.",
                 )
             )
-            if has_mistake:
-                sandhi_ok = False
-                tone_score = 78.0
 
         if "学习" in cleaned or "汉语" in cleaned:
             tokens.append(
@@ -219,10 +236,10 @@ class DualPathVoiceEngine:
                     token="学习汉语",
                     expected_phonetic="xué xí Hàn yǔ",
                     observed_phonetic="xué xí Hàn yǔ",
-                    accuracy_score=93.0,
-                    status="good",
-                    issue_type=None,
-                    tip_vi="Thanh 2 (xué, xí) lên giọng rõ và Thanh 4 (Hàn) dứt khoát.",
+                    accuracy_score=rule_score,
+                    status="warning" if has_mistake else "good",
+                    issue_type="SVO Word Order Check" if has_mistake else None,
+                    tip_vi="Tham khảo Pinyin chuẩn: Thanh 2 (xué, xí) và Thanh 4 (Hàn).",
                 )
             )
 
@@ -232,10 +249,10 @@ class DualPathVoiceEngine:
                     token="准备 / 老师",
                     expected_phonetic="zhǔn bèi / lǎo shī (Retroflex zh/sh)",
                     observed_phonetic="zhǔn bèi / lǎo shī",
-                    accuracy_score=89.0,
+                    accuracy_score=rule_score,
                     status="good",
-                    issue_type="Retroflex Initial (zh/ch/sh)",
-                    tip_vi="Giữ đầu lưỡi cong chạm ngạc cứng khi phát âm 'zh' và 'sh'.",
+                    issue_type="Retroflex Initial Reference (zh/ch/sh)",
+                    tip_vi="Gợi ý phát âm: giữ đầu lưỡi cong khi đọc âm 'zh' và 'sh'.",
                 )
             )
 
@@ -243,25 +260,26 @@ class DualPathVoiceEngine:
             tokens.append(
                 WordOrSyllableAssessment(
                     token=cleaned[:6] or "汉语",
-                    expected_phonetic="Chuẩn Pinyin 4 thanh điệu",
-                    observed_phonetic="Phát âm rõ âm tiết",
-                    accuracy_score=88.0,
-                    status="good",
+                    expected_phonetic="Tham khảo Pinyin 4 thanh điệu",
+                    observed_phonetic=cleaned[:12],
+                    accuracy_score=rule_score,
+                    status="warning" if has_mistake else "good",
                     issue_type=None,
-                    tip_vi="Duy trì độ cao ổn định của Thanh 1 (55) và độ dứt khoát của Thanh 4 (51).",
+                    tip_vi="Gợi ý luyện tập theo văn bản; dùng giọng mẫu trình duyệt để đối chiếu thanh điệu.",
                 )
             )
 
-        overall_pron = round((tone_score + 89.0) / 2.0, 1)
         pron_diag = TurnPronunciationDiagnostic(
             language="zh",
+            assessment_mode="text_heuristic_practice",
+            acoustic_dsp_available=False,
             overall_score=overall_pron,
-            accuracy_score=89.5,
-            fluency_score=88.0,
-            prosody_or_tone_score=tone_score,
+            accuracy_score=rule_score,
+            fluency_score=fluency_score,
+            prosody_or_tone_score=pattern_score,
             sandhi_or_linking_applied=sandhi_ok,
             summary_vi=(
-                "Đã kiểm tra đường nét tần số cơ bản (F0 Pitch Contour) của 4 thanh điệu và quy tắc biến điệu Tone Sandhi."
+                "Đánh giá luyện tập theo văn bản & quy tắc ngữ pháp/Pinyin (Text Heuristic Practice — không phải phân tích âm thanh F0/DSP)."
             ),
             tokens=tokens,
         )
@@ -334,36 +352,44 @@ class DualPathVoiceEngine:
                 "bắt buộc chia động từ thêm '-s/-es' ở thì hiện tại đơn."
             )
 
+        overall_pron, rule_score, fluency_score, pattern_score = self._compute_text_heuristic_scores(
+            token_count=len(words),
+            wpm=wpm,
+            has_mistake=has_mistake,
+            target_wpm=130,
+        )
+
         tokens: list[WordOrSyllableAssessment] = [
             WordOrSyllableAssessment(
                 token=words[0] if words else "Speaking",
                 expected_phonetic="/ˈjestərdeɪ/" if "yesterday" in lower else "/kəˈmjuːt/",
-                observed_phonetic="/ˈjestərdeɪ/" if "yesterday" in lower else "/kəˈmjuːt/",
-                accuracy_score=91.0,
+                observed_phonetic=words[0] if words else "",
+                accuracy_score=rule_score,
                 status="good",
                 issue_type=None,
-                tip_vi="Trọng âm từ và nguyên âm đôi chính xác.",
+                tip_vi="Tham khảo IPA cho từ khóa đầu câu.",
             ),
             WordOrSyllableAssessment(
-                token="speaks / went (Ending Consonant)",
+                token="Grammar & Ending Pattern",
                 expected_phonetic="/spiːks/ • /went/",
-                observed_phonetic="/spiːk/ (thiếu /-s/)" if has_mistake else "/spiːks/ • /went/",
-                accuracy_score=76.0 if has_mistake else 90.0,
+                observed_phonetic=recast if has_mistake else "Matched text grammar rules",
+                accuracy_score=max(55.0, rule_score - 4.0) if has_mistake else rule_score,
                 status="warning" if has_mistake else "good",
-                issue_type="Final Consonant Cluster (/-ks/, /-nt/)",
-                tip_vi="Chú ý bật nhẹ âm phụ âm cuối /-s/ và /-t/ để người nghe nhận diện rõ thì của động từ.",
+                issue_type="Verb Form / Ending Pattern" if has_mistake else None,
+                tip_vi="Kiểm tra hình thái động từ (quá khứ đơn / chia ngôi thứ 3) trên văn bản câu nói.",
             ),
         ]
 
-        overall_pron = 82.5 if has_mistake else 90.5
         pron_diag = TurnPronunciationDiagnostic(
             language="en",
+            assessment_mode="text_heuristic_practice",
+            acoustic_dsp_available=False,
             overall_score=overall_pron,
-            accuracy_score=84.0 if has_mistake else 91.0,
-            fluency_score=89.0,
-            prosody_or_tone_score=86.0 if has_mistake else 90.0,
-            sandhi_or_linking_applied=True,
-            summary_vi="Phân tích âm vị IPA (Phoneme-level) và độ nối âm phụ âm - nguyên âm (Connected Speech).",
+            accuracy_score=rule_score,
+            fluency_score=fluency_score,
+            prosody_or_tone_score=pattern_score,
+            sandhi_or_linking_applied=not has_mistake,
+            summary_vi="Đánh giá luyện tập theo văn bản & quy tắc ngữ pháp/IPA tham khảo (Text Heuristic Practice — không phải phân tích âm học DSP).",
             tokens=tokens,
         )
 

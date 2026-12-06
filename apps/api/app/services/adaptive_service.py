@@ -282,6 +282,10 @@ PLACEMENT_QUESTIONS: list[PlacementQuestionItem] = [
     ),
 ]
 
+from app.services.skills_catalog_expander import ADDITIONAL_PLACEMENT_QUESTIONS  # noqa: E402
+
+PLACEMENT_QUESTIONS.extend(ADDITIONAL_PLACEMENT_QUESTIONS)
+
 
 def get_placement_test_catalog(language_code: str) -> PlacementTestCatalogResponse:
     questions = [

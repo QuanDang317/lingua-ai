@@ -9,17 +9,19 @@ import {
   Clock,
   Eye,
   FileBarChart2,
+  Loader2,
   Mic,
   MicOff,
   Play,
   Radio,
   BookOpen,
+  Sparkles,
   Square,
   Volume2,
   Zap,
 } from "lucide-react";
 import { useApp } from "@/context/app-context";
-import { apiClient, getStoredToken, WS_BASE_URL } from "@/lib/api";
+import { apiClient, getAccessToken, WS_BASE_URL } from "@/lib/api";
 import {
   ConversationMessageItem,
   PostSessionDiagnosticReport,
@@ -70,6 +72,8 @@ export default function AISpeakingStudioPage() {
   const [savedVocabTerms, setSavedVocabTerms] = useState<Record<string, string>>(
     {}
   );
+  const [generatingNewSpeaking, setGeneratingNewSpeaking] = useState<boolean>(false);
+  const [speakingGenError, setSpeakingGenError] = useState<string | null>(null);
 
   // Waveform & Microphone refs
   const [waveformBars, setWaveformBars] = useState<number[]>(
@@ -98,19 +102,18 @@ export default function AISpeakingStudioPage() {
     };
   }, [activeLanguage]);
 
-  // Connect WebSocket when session starts
+  // Connect WebSocket when session starts (authenticate via Sec-WebSocket-Protocol or HttpOnly cookie, never URL ?token=)
   const connectVoiceWebSocket = useCallback(
     (convId: string, lang: "en" | "zh", rate: number) => {
       if (wsRef.current) {
         wsRef.current.close();
       }
-      const token = getStoredToken();
-      if (!token) return;
+      const token = getAccessToken();
 
       try {
-        const ws = new WebSocket(
-          `${WS_BASE_URL}/voice/ws/${convId}?token=${encodeURIComponent(token)}`
-        );
+        const ws = token
+          ? new WebSocket(`${WS_BASE_URL}/voice/ws/${convId}`, ["bearer", token])
+          : new WebSocket(`${WS_BASE_URL}/voice/ws/${convId}`);
         wsRef.current = ws;
 
         ws.onopen = () => {
@@ -209,6 +212,33 @@ export default function AISpeakingStudioPage() {
       speechSpeed,
     ]
   );
+
+  const handleGenerateNewSpeakingPractice = async () => {
+    setGeneratingNewSpeaking(true);
+    setSpeakingGenError(null);
+    stopNativeAudio();
+    try {
+      const existingIds = scenarios.map((s) => s.scenario_id);
+      const newScenario = await apiClient.generateSpeakingScenario(
+        activeLanguage,
+        undefined,
+        existingIds
+      );
+      setScenarios((prev) => [
+        newScenario,
+        ...prev.filter((s) => s.scenario_id !== newScenario.scenario_id),
+      ]);
+      setSelectedScenarioId(newScenario.scenario_id);
+      await handleStartNewSession(newScenario.scenario_id);
+    } catch (err: unknown) {
+      console.error("Failed to generate new speaking scenario:", err);
+      setSpeakingGenError(
+        "Không thể tạo bài luyện nói mới lúc này. Vui lòng bấm thử lại."
+      );
+    } finally {
+      setGeneratingNewSpeaking(false);
+    }
+  };
 
   useEffect(() => {
     if (scenarios.length > 0 && selectedScenarioId) {
@@ -395,22 +425,26 @@ export default function AISpeakingStudioPage() {
     idle: {
       label: "1. IDLE / READY",
       descVi: "Sẵn sàng lắng nghe • Nhấn Mic hoặc chọn câu nói mẫu",
-      classes: "bg-slate-800 text-slate-200 border-slate-700",
+      classes:
+        "bg-stone-100 text-slate-800 border-stone-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-700",
     },
     listening: {
-      label: "2. USER SPEAKING (LISTENING - VAD ACTIVE)",
-      descVi: "Đang thu âm & phân tích tần số giọng nói...",
-      classes: "bg-rose-500/20 text-rose-300 border-rose-400/50 animate-pulse",
+      label: "2. USER SPEAKING (BROWSER WEB SPEECH API)",
+      descVi: "Đang nhận diện giọng nói trên trình duyệt (Web Speech API)...",
+      classes:
+        "bg-rose-50 text-rose-800 border-rose-300 dark:bg-rose-500/20 dark:text-rose-300 dark:border-rose-400/50 animate-pulse",
     },
     processing: {
-      label: "3. PROCESSING (DUAL-PATH AI ENGINE)",
-      descVi: "Path A: Implicit Recast • Path B: Chấm Phoneme/Tone & Ngữ pháp",
-      classes: "bg-amber-500/20 text-amber-300 border-amber-400/50",
+      label: "3. PROCESSING (TEXT-HEURISTIC TUTOR)",
+      descVi: "Path A: Implicit Recast • Path B: Đánh giá Ngữ pháp & Mẫu câu (Text Heuristic)",
+      classes:
+        "bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-400/50",
     },
     speaking: {
       label: "4. AI SPEAKING (BARGE-IN ENABLED)",
       descVi: "AI Tutor đang phản hồi • Bạn có thể nhấn Ngắt lời bất cứ lúc nào",
-      classes: "bg-emerald-500/20 text-emerald-300 border-emerald-400/50",
+      classes:
+        "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-emerald-500/20 dark:text-emerald-300 dark:border-emerald-400/50",
     },
   };
 
@@ -473,9 +507,25 @@ export default function AISpeakingStudioPage() {
         {/* Mode, Scenario & Speed Controls */}
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-12">
           <div className="md:col-span-7">
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Chọn tình huống giao tiếp:
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Chọn tình huống giao tiếp:
+              </label>
+              <button
+                type="button"
+                disabled={generatingNewSpeaking}
+                onClick={handleGenerateNewSpeakingPractice}
+                className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F766E] dark:text-teal-400 hover:underline disabled:opacity-50"
+                title="Tạo chủ đề luyện nói mới"
+              >
+                {generatingNewSpeaking ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>{generatingNewSpeaking ? "Đang tạo..." : "Luyện nói tiếp (New Topic)"}</span>
+              </button>
+            </div>
             <select
               value={selectedScenarioId}
               onChange={(e) => setSelectedScenarioId(e.target.value)}
@@ -525,11 +575,11 @@ export default function AISpeakingStudioPage() {
 
         {/* Active Mistake Memory Injection Inspector Drawer */}
         {showMemoryPrompt && session && (
-          <div className="mt-4 rounded-2xl border border-amber-500/30 bg-amber-950/30 p-4 text-xs text-amber-200">
-            <div className="font-bold uppercase tracking-wider text-amber-300">
+          <div className="mt-4 rounded-xl border border-amber-300 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-950/30 p-4 text-xs text-amber-900 dark:text-amber-200">
+            <div className="font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
               🧠 Active Mistake Injection:
             </div>
-            <pre className="mt-2 whitespace-pre-wrap rounded-xl border border-slate-800 bg-slate-950/90 p-3 font-mono text-[11px] text-slate-300">
+            <pre className="mt-2 whitespace-pre-wrap rounded-lg border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-950/90 p-3 font-mono text-[11px] text-slate-800 dark:text-slate-300">
               {session.active_memory_prompt}
             </pre>
           </div>
@@ -540,7 +590,7 @@ export default function AISpeakingStudioPage() {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Left 6 cols: Voice Studio Stage */}
         <div className="space-y-6 lg:col-span-6">
-          <div className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-slate-800 bg-slate-900 p-6 text-white shadow-none">
+          <div className="relative overflow-hidden rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-slate-900 dark:text-white shadow-none">
             {/* 4-State Status Pill */}
             <div className="flex flex-col items-center text-center">
               <div
@@ -552,7 +602,7 @@ export default function AISpeakingStudioPage() {
                 <span className="h-2 w-2 rounded-full bg-current" />
                 <span>{currentBadge.label}</span>
               </div>
-              <p className="mt-1.5 text-xs text-slate-300">
+              <p className="mt-1.5 text-xs text-stone-600 dark:text-slate-300">
                 {currentBadge.descVi}
               </p>
             </div>
@@ -563,22 +613,22 @@ export default function AISpeakingStudioPage() {
                 className={cn(
                   "relative flex h-28 w-28 items-center justify-center rounded-full border-2 transition-all duration-300",
                   studioState === "speaking"
-                    ? "scale-105 border-emerald-400 bg-emerald-500/20 shadow-[0_0_35px_rgba(16,185,129,0.35)]"
+                    ? "scale-105 border-emerald-500 bg-emerald-50 dark:bg-emerald-500/20 shadow-[0_0_25px_rgba(16,185,129,0.25)]"
                     : studioState === "listening"
-                      ? "scale-105 border-rose-400 bg-rose-500/20 shadow-[0_0_35px_rgba(244,63,94,0.35)]"
+                      ? "scale-105 border-rose-500 bg-rose-50 dark:bg-rose-500/20 shadow-[0_0_25px_rgba(244,63,94,0.25)]"
                       : studioState === "processing"
-                        ? "border-amber-400 bg-amber-500/20 animate-pulse"
-                        : "border-teal-400/60 bg-teal-500/15"
+                        ? "border-amber-500 bg-amber-50 dark:bg-amber-500/20 animate-pulse"
+                        : "border-teal-600/40 bg-teal-50 dark:border-teal-400/60 dark:bg-teal-500/15"
                 )}
               >
                 <span className="text-4xl">
                   {activeLanguage === "zh" ? "🇨🇳" : "🇬🇧"}
                 </span>
               </div>
-              <div className="mt-3 text-sm font-bold text-white">
+              <div className="mt-3 text-base font-bold text-slate-900 dark:text-white text-center">
                 {session?.scenario_title || "AI Native Voice Tutor"}
               </div>
-              <div className="text-xs text-teal-200">
+              <div className="mt-0.5 text-xs font-semibold text-[#0F766E] dark:text-teal-300">
                 {session?.target_level} • Implicit Recasting Active
               </div>
             </div>
@@ -594,12 +644,12 @@ export default function AISpeakingStudioPage() {
                   className={cn(
                     "w-1.5 rounded-full transition-all duration-100",
                     studioState === "listening"
-                      ? "bg-rose-400"
+                      ? "bg-rose-500 dark:bg-rose-400"
                       : studioState === "speaking"
-                        ? "bg-emerald-400"
+                        ? "bg-emerald-500 dark:bg-emerald-400"
                         : studioState === "processing"
-                          ? "bg-amber-400"
-                          : "bg-teal-400/40"
+                          ? "bg-amber-500 dark:bg-amber-400"
+                          : "bg-[#0F766E]/60 dark:bg-teal-400/40"
                   )}
                   style={{ height: `${heightPct}%` }}
                 />
@@ -607,7 +657,7 @@ export default function AISpeakingStudioPage() {
             </div>
 
             {/* Primary Studio Action Buttons: Microphone, Barge-in, Finish & Report */}
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 border-t border-white/10 pt-6">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 border-t border-stone-200 dark:border-white/10 pt-6">
               <button
                 type="button"
                 onClick={handleToggleMicrophone}
@@ -634,10 +684,10 @@ export default function AISpeakingStudioPage() {
               <button
                 type="button"
                 onClick={handleBargeInInterrupt}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/20 px-4 py-3 text-xs font-bold text-amber-200 transition hover:bg-amber-500/30 shadow-none"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/20 dark:text-amber-200 dark:hover:bg-amber-500/30 px-4 py-3 text-xs font-bold transition shadow-none"
                 title="Ngắt lời AI ngay lập tức (<30ms) để nói xen vào"
               >
-                <Zap className="h-4 w-4 text-amber-300" />
+                <Zap className="h-4 w-4 text-amber-700 dark:text-amber-300" />
                 <span>Barge-in (Ngắt lời AI)</span>
               </button>
 
@@ -645,9 +695,9 @@ export default function AISpeakingStudioPage() {
                 type="button"
                 disabled={loadingReport}
                 onClick={() => void handleFinishAndGenerateReport()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-4 py-3 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/30 shadow-none"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-200 dark:hover:bg-emerald-500/30 px-4 py-3 text-xs font-bold transition shadow-none"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Square className="h-3.5 w-3.5 fill-current text-emerald-700 dark:text-emerald-300" />
                 <span>
                   {loadingReport
                     ? "Đang tổng hợp..."
@@ -880,29 +930,29 @@ export default function AISpeakingStudioPage() {
             )}
           </div>
 
-          {/* Real-Time Path B Acoustic & Linguistic Analyzer Output */}
+          {/* Real-Time Path B Text-Heuristic & Grammar Analyzer Output */}
           {latestPronDiag && latestGramDiag && (
             <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 shadow-none">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 rounded-md border border-teal-600/25 bg-teal-50 dark:bg-teal-950/60 px-2.5 py-1 text-xs font-bold text-[#0F766E] dark:text-teal-300">
                   <BookOpen className="h-4 w-4" />
-                  <span>PATH B: REAL-TIME ACOUSTIC & GRAMMAR</span>
+                  <span>TEXT-HEURISTIC PRACTICE & GRAMMAR (NO ACOUSTIC DSP)</span>
                 </div>
                 <span className="rounded-md border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
-                  Phát âm/Thanh điệu: {latestPronDiag.overall_score}%
+                  Điểm luyện tập (Heuristic): {latestPronDiag.overall_score}%
                 </span>
               </div>
 
               <div className="mt-3 grid grid-cols-3 gap-2 text-center text-xs">
                 <div className="rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950/80 p-2.5">
-                  <div className="text-stone-500 dark:text-slate-400 text-[11px]">Accuracy</div>
+                  <div className="text-stone-500 dark:text-slate-400 text-[11px]">Rule Accuracy</div>
                   <div className="text-sm font-extrabold text-slate-900 dark:text-white">
                     {latestPronDiag.accuracy_score}%
                   </div>
                 </div>
                 <div className="rounded-lg border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950/80 p-2.5">
                   <div className="text-stone-500 dark:text-slate-400 text-[11px]">
-                    {activeLanguage === "zh" ? "Tone & Sandhi" : "Prosody"}
+                    {activeLanguage === "zh" ? "Pattern Match (Text)" : "Pattern Match"}
                   </div>
                   <div className="text-sm font-extrabold text-[#0F766E] dark:text-teal-400">
                     {latestPronDiag.prosody_or_tone_score}%
@@ -1015,8 +1065,8 @@ export default function AISpeakingStudioPage() {
             <div className="rounded-xl border border-stone-200 dark:border-slate-800 bg-stone-50 dark:bg-slate-950/80 p-4">
               <div className="text-xs font-medium text-stone-500 dark:text-slate-400">
                 {postReport.language_code === "zh"
-                  ? "Thanh điệu & Biến điệu"
-                  : "Ngữ âm IPA & Nối âm"}
+                  ? "Khớp mẫu & Pinyin (Text)"
+                  : "Khớp mẫu & Ngữ pháp (Text)"}
               </div>
               <div className="mt-1 text-xl font-extrabold text-[#0F766E] dark:text-teal-400">
                 {postReport.pronunciation_or_tone_score}%
@@ -1191,6 +1241,53 @@ export default function AISpeakingStudioPage() {
               })}
             </div>
           </div>
+
+          {/* Continuous Speaking Practice Action Box */}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-xl border border-teal-200 dark:border-teal-800 bg-[#F0FDF4] dark:bg-teal-950/40">
+            <div>
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#0F766E]/10 text-[#0F766E] dark:text-teal-300 text-xs font-bold uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Luyện tập hội thoại liên tục</span>
+              </div>
+              <h4 className="text-base font-bold text-slate-900 dark:text-white mt-1">
+                Hoàn thành buổi luyện nói! Sẵn sàng cho thử thách tiếp theo?
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 max-w-xl leading-relaxed">
+                Hệ thống tự động khởi tạo chủ đề luyện nói và câu hỏi mới phù hợp với trình độ CEFR của bạn, không lặp lại chủ đề vừa luyện.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={generatingNewSpeaking}
+              onClick={handleGenerateNewSpeakingPractice}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0F766E] hover:bg-teal-800 px-5 py-3 text-xs font-bold text-white transition shadow-none disabled:opacity-50 shrink-0"
+            >
+              {generatingNewSpeaking ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Đang khởi tạo bài mới...</span>
+                </>
+              ) : (
+                <>
+                  <Sparkles className="w-4 h-4" />
+                  <span>New Speaking Practice / Luyện nói tiếp</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {speakingGenError && (
+            <div className="mt-3 flex items-center justify-between p-3 rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-950/40 text-xs text-rose-700 dark:text-rose-300">
+              <span>{speakingGenError}</span>
+              <button
+                type="button"
+                onClick={handleGenerateNewSpeakingPractice}
+                className="font-bold underline ml-2"
+              >
+                Thử lại
+              </button>
+            </div>
+          )}
         </section>
       )}
     </div>

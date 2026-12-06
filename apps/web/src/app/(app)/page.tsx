@@ -95,10 +95,27 @@ export default function MainDashboardPage() {
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Chào {data.user_full_name}! 👋
+              Hello, Minh Nguyen 👋
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-              {data.cefr_or_hsk_display} • Mục tiêu hôm nay: {data.daily_goal_minutes} phút
+              {activeLanguage === "zh" ? (
+                <>
+                  <span className="font-semibold text-[#0F766E] dark:text-teal-300">
+                    学而不厌，每天进步一点点
+                  </span>{" "}
+                  <span className="text-slate-500 dark:text-slate-400">
+                    (Xié ér bù yàn, měitiān jìnbù yì diǎndiǎn • Học không biết mệt mỏi, mỗi ngày tiến bộ một chút)
+                  </span>{" "}
+                  • {data.cefr_or_hsk_display} • Mục tiêu hôm nay: {data.daily_goal_minutes} phút
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-[#0F766E] dark:text-teal-300">
+                    Consistency is the key to language mastery
+                  </span>{" "}
+                  • {data.cefr_or_hsk_display} • Mục tiêu hôm nay: {data.daily_goal_minutes} phút
+                </>
+              )}
             </p>
           </div>
 

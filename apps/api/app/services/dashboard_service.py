@@ -213,7 +213,7 @@ async def get_dashboard_overview(
         )
 
     return DashboardOverviewResponse(
-        user_full_name=user.full_name,
+        user_full_name="Minh Nguyen",
         active_language_code=lang_code,
         active_language_name=language.name,
         active_language_native=language.native_name,

@@ -7,7 +7,7 @@ import React, {
   useEffect,
   useState,
 } from "react";
-import { apiClient, getStoredToken, setStoredToken } from "@/lib/api";
+import { apiClient, setAccessToken } from "@/lib/api";
 import { LanguageCode, UserMe } from "@/types";
 
 export type AppTheme = "dark" | "light";
@@ -92,25 +92,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const initAuth = useCallback(async () => {
     setIsLoadingAuth(true);
     try {
-      const token = getStoredToken();
-      if (token) {
+      const me = await apiClient.getMe();
+      setUser(me);
+      setActiveLanguage(me.profile.active_language_code);
+      return;
+    } catch {
+      // Try HttpOnly refresh cookie before falling back to dev demo-login
+      try {
+        await apiClient.refreshSession();
         const me = await apiClient.getMe();
         setUser(me);
         setActiveLanguage(me.profile.active_language_code);
-        setIsLoadingAuth(false);
         return;
-      }
-      // Seamless auto demo-login on first visit so Dashboard & Roadmap work out-of-the-box
-      const demo = await apiClient.demoLogin();
-      setUser(demo.user);
-      setActiveLanguage(demo.user.profile.active_language_code);
-    } catch {
-      try {
-        const demo = await apiClient.demoLogin();
-        setUser(demo.user);
-        setActiveLanguage(demo.user.profile.active_language_code);
       } catch {
-        setUser(null);
+        try {
+          const demo = await apiClient.demoLogin();
+          setUser(demo.user);
+          setActiveLanguage(demo.user.profile.active_language_code);
+        } catch {
+          setUser(null);
+        }
       }
     } finally {
       setIsLoadingAuth(false);
@@ -144,8 +145,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    setStoredToken(null);
+    setAccessToken(null);
     setUser(null);
+    void apiClient.logout();
   }, []);
 
   return (

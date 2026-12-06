@@ -215,7 +215,7 @@ Hệ thống định nghĩa 5 giao diện trừu tượng tại `apps/api/app/ai
 ## 6. CẤU TRÚC THƯ MỤC MONOREPO CHUẨN PRODUCTION
 
 ```text
-c:\Users\win10\Desktop\Chinese + English\
+lingua-ai/
 ├── ARCHITECTURE_AND_WORKLOG.md         # File kiến trúc tổng thể & Nhật ký làm việc (File hiện tại)
 ├── README.md                           # Hướng dẫn cài đặt, chạy dự án và kiểm thử từng Phase
 ├── docker-compose.yml                  # Khởi chạy PostgreSQL 16, Redis 7, FastAPI Backend, Next.js Frontend

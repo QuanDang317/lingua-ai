@@ -15,7 +15,7 @@ from app.models.progress import (
     LearningProgress,
     SkillAssessment,
 )
-from app.models.user import Language, User, UserProfile
+from app.models.user import Language, RevokedToken, User, UserProfile
 from app.models.vocabulary import UserVocabulary, Vocabulary, VocabularyReview
 from app.models.voice import AIConversation, ConversationMessage
 
@@ -26,6 +26,7 @@ __all__ = [
     "Language",
     "User",
     "UserProfile",
+    "RevokedToken",
     "LearningPath",
     "ProficiencyLevel",
     "Course",

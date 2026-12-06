@@ -71,11 +71,7 @@ async def submit_and_evaluate_exercise(
     lang_code = lesson.course.level.learning_path.language_code
     progress_map = await ensure_user_progress_initialized(db, user_id, lang_code)
     prog = progress_map.get(lesson.id)
-    if prog and prog.status == "locked":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Bài học này chưa được mở khóa.",
-        )
+    # Open Learning Roadmap: allow submitting any accessible lesson; Gatekeeper still governs pass/remediation and next-lesson unlocking.
 
     user_answers_map: dict[uuid.UUID, str] = {
         item.question_id: item.user_answer for item in payload.answers

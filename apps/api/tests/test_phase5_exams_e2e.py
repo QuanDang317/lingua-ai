@@ -20,7 +20,7 @@ async def run_phase5_verification() -> None:
         )
         assert en_ov_res.status_code == 200, en_ov_res.text
         en_ov = en_ov_res.json()
-        assert len(en_ov["mock_tests"]) == 2
+        assert len(en_ov["mock_tests"]) >= 25
         toeic_test = next(
             t for t in en_ov["mock_tests"] if "TOEIC" in t["exam_code"]
         )
@@ -28,7 +28,7 @@ async def run_phase5_verification() -> None:
             t for t in en_ov["mock_tests"] if "IELTS" in t["exam_code"]
         )
         print(
-            f" -> Loaded TOEIC ('{toeic_test['title']}') & IELTS ('{ielts_test['title']}') PASS"
+            f" -> Loaded {len(en_ov['mock_tests'])} EN Mock Tests: TOEIC ('{toeic_test['title']}') & IELTS ('{ielts_test['title']}') PASS"
         )
 
         print("=== [3/7] Submit Timed TOEIC Mock Test & Verify 10-990 Scale ===")
@@ -78,7 +78,7 @@ async def run_phase5_verification() -> None:
         assert zh_ov_res.status_code == 200, zh_ov_res.text
         zh_ov = zh_ov_res.json()
         assert len(zh_ov["hsk_cross_reference_table"]) == 5
-        assert len(zh_ov["mock_tests"]) == 2
+        assert len(zh_ov["mock_tests"]) >= 25
         hsk30_test = next(
             t for t in zh_ov["mock_tests"] if "HSK30" in t["exam_code"]
         )
@@ -86,7 +86,7 @@ async def run_phase5_verification() -> None:
             t for t in zh_ov["mock_tests"] if "HSK20" in t["exam_code"]
         )
         print(
-            f" -> Verified HSK 3.0 (9-Band) vs HSK 2.0 (6-Level) Cross-Reference Table ({len(zh_ov['hsk_cross_reference_table'])} rows) PASS"
+            f" -> Verified {len(zh_ov['mock_tests'])} ZH Mock Tests & HSK 3.0 (9-Band) vs HSK 2.0 (6-Level) Cross-Reference Table ({len(zh_ov['hsk_cross_reference_table'])} rows) PASS"
         )
 
         print("=== [6/7] Submit HSK 3.0 New Standard Mock Test (with Translation) ===")

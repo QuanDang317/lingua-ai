@@ -603,20 +603,32 @@ async def complete_session_and_build_report(
         for tok in p_json.get("tokens", []):
             pron_breakdowns.append(tok)
 
-    avg_pron = round(sum(pron_scores) / len(pron_scores), 1) if pron_scores else 87.5
-    avg_wpm = int(sum(wpm_values) / len(wpm_values)) if wpm_values else 118
-    mistakes_count = sum(1 for c in grammar_corrections if c["has_mistake"])
-    grammar_score = max(68.0, round(94.0 - mistakes_count * 9.5, 1))
-    lexical_score = 86.0 if total_turns >= 2 else 82.0
-    overall_score = round((avg_pron + grammar_score + lexical_score) / 3.0, 1)
+    if total_turns == 0:
+        avg_pron = 0.0
+        avg_wpm = 0
+        mistakes_count = 0
+        grammar_score = 0.0
+        lexical_score = 0.0
+        overall_score = 0.0
+    else:
+        avg_pron = round(sum(pron_scores) / len(pron_scores), 1) if pron_scores else 0.0
+        avg_wpm = int(sum(wpm_values) / len(wpm_values)) if wpm_values else 0
+        mistakes_count = sum(1 for c in grammar_corrections if c["has_mistake"])
+        grammar_score = max(50.0, round(94.0 - mistakes_count * 10.0, 1))
+        if conv.language_code == "zh":
+            unique_units = len({ch for m in user_msgs for ch in m.transcript_text if "\u4e00" <= ch <= "\u9fff"})
+        else:
+            unique_units = len({w.lower().strip(".,!?") for m in user_msgs for w in m.transcript_text.split() if w.strip()})
+        lexical_score = min(95.0, round(65.0 + min(unique_units, 30) * 1.0, 1))
+        overall_score = round((avg_pron + grammar_score + lexical_score) / 3.0, 1)
 
     if conv.language_code == "zh":
         exam_rubric = {
-            "system": "HSKK Speaking & HSK 3.0 Oral Rubric (Điểm đánh giá tham khảo từ AI)",
-            "tone_and_sandhi_accuracy": f"{avg_pron}/100",
+            "system": "HSKK Speaking Text-Heuristic Practice Estimate (Non-Acoustic)",
+            "text_rule_and_tone_reference": f"{avg_pron}/100",
             "grammatical_word_order_svo": f"{grammar_score}/100",
             "lexical_appropriateness_hsk3": f"{lexical_score}/100",
-            "estimated_hskk_grade": "HSKK Sơ cấp – Trung cấp (Đạt chuẩn > 60/100)",
+            "estimated_hskk_grade": "Text-Heuristic Practice (> 60/100 target)",
         }
         suggested_vocab = [
             SuggestedVocabCard(
@@ -652,14 +664,14 @@ async def complete_session_and_build_report(
             )
         )
     else:
-        est_band = round(min(8.5, max(5.5, (overall_score / 100.0) * 8.5)), 1)
+        est_band = round(min(8.5, max(5.0, (overall_score / 100.0) * 8.5)), 1) if total_turns > 0 else 0.0
         exam_rubric = {
-            "system": "IELTS Speaking 4-Criteria Estimation (Lưu ý: Đây là điểm đánh giá tham khảo từ AI)",
-            "estimated_overall_band": f"Band {est_band}",
-            "Fluency and Coherence": f"Band {round(est_band, 1)}",
-            "Lexical Resource": f"Band {round(est_band + 0.5 if est_band < 8.0 else est_band, 1)}",
-            "Grammatical Range and Accuracy": f"Band {round(max(5.5, est_band - (0.5 if mistakes_count else 0.0)), 1)}",
-            "Pronunciation (IPA & Connected Speech)": f"Band {round(est_band, 1)}",
+            "system": "IELTS Speaking Text-Heuristic Practice Estimate (Non-Acoustic)",
+            "estimated_overall_band": f"Band {est_band}" if total_turns > 0 else "N/A (0 turns)",
+            "Fluency and Coherence": f"Band {round(est_band, 1)}" if total_turns > 0 else "N/A",
+            "Lexical Resource": f"Band {round(est_band + 0.5 if est_band < 8.0 else est_band, 1)}" if total_turns > 0 else "N/A",
+            "Grammatical Range and Accuracy": f"Band {round(max(5.0, est_band - (0.5 if mistakes_count else 0.0)), 1)}" if total_turns > 0 else "N/A",
+            "Text Pattern Check (Non-Acoustic)": f"{avg_pron}/100",
         }
         suggested_vocab = [
             SuggestedVocabCard(
@@ -697,6 +709,8 @@ async def complete_session_and_build_report(
     report_obj = PostSessionDiagnosticReportSchema(
         conversation_id=conv.id,
         language_code=conv.language_code,  # type: ignore[arg-type]
+        assessment_mode="text_heuristic_practice",
+        acoustic_dsp_available=False,
         mode=conv.mode,  # type: ignore[arg-type]
         scenario_title=conv.scenario_title,
         target_level=conv.target_level,

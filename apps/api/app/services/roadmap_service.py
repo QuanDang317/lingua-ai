@@ -132,12 +132,12 @@ async def get_learning_roadmap(
 
             for lesson in sorted(course.lessons, key=lambda x: x.order_index):
                 prog = progress_map.get(lesson.id)
-                st = prog.status if prog else "locked"
+                raw_st = prog.status if prog else "unlocked"
+                st = raw_st if raw_st in ("completed", "needs_remediation", "in_progress") else "unlocked"
                 best_score = prog.best_score if prog else 0.0
                 attempts = prog.attempts_count if prog else 0
 
-                if st != "locked":
-                    level_is_unlocked = True
+                level_is_unlocked = True
                 if st == "completed":
                     course_completed += 1
                     level_completed_lessons += 1
@@ -242,15 +242,7 @@ async def get_lesson_detail(
 
     progress_map = await ensure_user_progress_initialized(db, user_id, path.language_code)
     prog = progress_map.get(lesson.id)
-
-    if prog and prog.status == "locked":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Bài học này đang bị khóa theo lộ trình tuần tự (Sequential & Gated Progression). "
-                "Bạn cần hoàn thành bài học trước đó và đạt >= 80% tại bài kiểm tra mở khóa."
-            ),
-        )
+    # Open Learning Roadmap: All lessons are accessible without artificial sequential locks
 
     vocab_rows = (
         await db.execute(

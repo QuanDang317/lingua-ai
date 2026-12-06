@@ -1,63 +1,120 @@
-# 🌐 LinguaAI – AI-Powered Adaptive Language Learning & Real-Time Voice Tutor Platform
+# LinguaAI — Adaptive Language Learning & FSRS v4.5 Exam Platform (English & Mandarin)
 
-**LinguaAI** là hệ sinh thái học ngoại ngữ thích ứng thông minh và gia sư giọng nói thời gian thực (**Real-Time AI Voice Tutor**), hỗ trợ học song song hoặc độc lập hai ngôn ngữ từ con số 0 đến thành thạo:
-1. **🇬🇧 English Mastery:** General English theo chuẩn **CEFR (A1 → A2 → B1 → B2 → C1 → C2)**, luyện thi chứng chỉ **TOEIC (4 kỹ năng, thang 10–990)** và **IELTS Academic & General Training (Band 1.0–9.0)**.
-2. **🇨🇳 Chinese Mandarin:** Nền tảng **Pinyin & Biến điệu (Tone Sandhi)**, Chữ Hán giản thể & Thứ tự nét (**Stroke Order**), luyện thi **HSK 3.0 chuẩn mới (3 giai đoạn – 9 cấp độ, tích hợp Dịch thuật & Viết chữ Hán)** song song với bảng quy chiếu **HSK 2.0 (HSK 1–6)** và **HSKK Speaking**.
+LinguaAI is a bilingual (**English** & **Mandarin Chinese**) adaptive learning monorepo built with **FastAPI**, **SQLAlchemy 2.0**, **PostgreSQL / SQLite**, **Redis**, and **Next.js 14 (TypeScript)**. It combines an FSRS v4.5 spaced-repetition scheduler, 6-axis diagnostic analytics, open curriculum roadmaps with gatekeeper assessments, mock exam simulators (TOEIC, IELTS, HSK 3.0 / 2.0), and a text-heuristic speaking practice studio.
 
----
-
-## 🚀 Khởi chạy Nhanh bằng 1-Click Batch Scripts (Windows)
-
-Tại thư mục gốc của dự án, bạn có 3 file `.bat` tiện lợi:
-- **[`start.bat`](./start.bat):** Khởi chạy toàn bộ hệ thống (tự động kiểm tra Docker PostgreSQL/Redis hoặc chuyển sang chế độ Local Async SQLite + In-Memory Cache không cần cấu hình, tự động seed dữ liệu học thuật và mở song song Backend FastAPI tại `http://localhost:8000` + Frontend Next.js tại `http://localhost:3000`).
-- **[`stop.bat`](./stop.bat):** Dừng toàn bộ tiến trình Backend & Frontend đang chạy.
-- **[`verify_all.bat`](./verify_all.bat):** Chạy toàn bộ **46/46 bài kiểm thử End-to-End** của cả 6 Phase (`run_all_e2e.py`) và kiểm tra biên dịch TypeScript (`npx tsc --noEmit`).
-
-### Tài khoản Học viên Song ngữ Mặc định (Auto-Seeded)
-- **Email:** `learner@lingua.ai`
-- **Mật khẩu:** `LinguaAI@2026` *(Hoặc nhấn nút **1-Click Demo Login** ngay trên màn hình đăng nhập)*
+> Vietnamese documentation from earlier project milestones is preserved in [`README.vi.md`](./README.vi.md).
 
 ---
 
-## 📚 Nhật Ký Làm Việc Độc Lập Theo Từng Phase (`worklogs/`)
+## Architecture
 
-Mỗi giai đoạn phát triển được lưu trữ trong một file nhật ký độc lập để dễ dàng theo dõi lịch sử kỹ thuật:
-1. **[`worklogs/WORKLOG_PHASE_1.md`](./worklogs/WORKLOG_PHASE_1.md):** Phase 1 – Foundation, 22-Table Hybrid Database Schema, AI Curriculum Seeder & Sequential Gatekeeper (`>= 80%`).
-2. **[`worklogs/WORKLOG_PHASE_2.md`](./worklogs/WORKLOG_PHASE_2.md):** Phase 2 – Real-Time AI Voice Tutor, Dual-Path Processing (Implicit Recasting + Phoneme/Tone Analyzer), WebSocket Barge-in & Active Mistake Memory Injection.
-3. **[`worklogs/WORKLOG_PHASE_3.md`](./worklogs/WORKLOG_PHASE_3.md):** Phase 3 – Four Skills Interactive Modules (Smart Listening Sentence Loop, Reading Chinese Word Segmentation, AI Writing Grader & Hanzi Stroke Canvas) + FSRS v4.5 Spaced Repetition Engine.
-4. **[`worklogs/WORKLOG_PHASE_4.md`](./worklogs/WORKLOG_PHASE_4.md):** Phase 4 – Adaptive Personalization, 6-Axis Multi-Skill Placement Test, Mistake Memory Ledger & Targeted AI Remediation Engine.
-5. **[`worklogs/WORKLOG_PHASE_5.md`](./worklogs/WORKLOG_PHASE_5.md):** Phase 5 – Exam Preparation Center (TOEIC 10–990, IELTS Academic/General Band 1.0–9.0, HSK 3.0 9-Band vs. HSK 2.0 6-Level Cross-Reference & HSKK).
-6. **[`worklogs/WORKLOG_PHASE_6.md`](./worklogs/WORKLOG_PHASE_6.md):** Phase 6 – Production Readiness, Security Middleware, System Diagnostics (`/api/v1/system/diagnostics`), Master E2E Suite (`46/46 PASS`) & Next.js Production Build Verification.
-- Bản thiết kế kiến trúc gốc: **[`ARCHITECTURE_AND_WORKLOG.md`](./ARCHITECTURE_AND_WORKLOG.md)**.
+```mermaid
+flowchart LR
+    Browser["Next.js 14 Frontend (App Router)<br/>In-Memory Token + HttpOnly Cookies<br/>Web Speech API (Client Audio)"]
+    API["FastAPI Backend (/api/v1)<br/>JWT Auth, Rate Limiter, REST + WebSocket"]
+    Services["Core Learning Engines<br/>FSRS v4.5 • Gatekeeper & Remediation<br/>Exam Simulators • Text-Heuristic Practice"]
+    DB["PostgreSQL 16 (Prod) / Async SQLite (Dev)"]
+    Cache["Redis 7 / In-Memory Fallback"]
+    LLM["Optional Gemini / OpenAI API"]
+
+    Browser -- "REST (Cookie + Bearer)" --> API
+    Browser -- "WS (Sec-WebSocket-Protocol / Cookie)" --> API
+    API --> Services
+    Services --> DB
+    Services --> Cache
+    Services -. "Optional if API key set" .-> LLM
+```
 
 ---
 
-## 🏗️ Cấu trúc Monorepo
+## Honest Feature Matrix
 
-```text
-.
-├── start.bat                      # 1-Click Full-stack Launcher (FastAPI + Next.js)
-├── stop.bat                       # 1-Click Stopper
-├── verify_all.bat                 # 1-Click Master E2E & TypeScript Verification
-├── docker-compose.yml             # PostgreSQL 16 + Redis 7
-├── worklogs/                      # Nhật ký làm việc riêng biệt cho từng Phase (1 -> 6)
-├── apps/
-│   ├── api/                       # FastAPI (Python 3.11+, Async SQLAlchemy 2.0, Pydantic v2)
-│   │   ├── alembic/               # Database Migrations (22 tables)
-│   │   ├── app/
-│   │   │   ├── ai/                # Strategy/Adapter AI Layer (LLM, STT, TTS, Voice, Pronunciation)
-│   │   │   ├── api/v1/            # REST & WebSocket Routers (37 routes)
-│   │   │   ├── core/              # Config, Hybrid DB Engine, Redis/Memory Store, JWT Security
-│   │   │   ├── models/            # 22 SQLAlchemy 2.0 ORM Models
-│   │   │   ├── schemas/           # Strict Pydantic v2 Schemas
-│   │   │   ├── seeds/             # AI Curriculum Seeder (English & Chinese HSK 3.0/2.0)
-│   │   │   └── services/          # Business Logic, FSRS v4.5, Dual-Path Voice, Remediation, Exams
-│   │   └── tests/                 # End-to-End Suites (Phase 1..6 + Master Runner)
-│   └── web/                       # Next.js 14 (App Router), TypeScript Strict, Tailwind CSS
-│       └── src/
-│           ├── app/               # 13 Routes (Dashboard, Roadmap, Speaking, Listening, Reading, Writing, FSRS, Exams, Analytics)
-│           ├── components/        # Layout Shell, Topbar, Sidebar, 6-Axis Skill Radar Chart
-│           ├── context/           # Global Bilingual App Context
-│           ├── lib/               # Typed API Client & Utilities
-│           └── types/             # End-to-End TypeScript Interfaces
+| Module | Status | Implementation Notes |
+| :--- | :--- | :--- |
+| **Auth & Session Security** | Implemented & Tested | Bcrypt password hashing, JWT (`access` / `refresh` claim checks), production `JWT_SECRET_KEY` validation (`>= 32` chars), dev-only `/auth/demo-login`, login rate limiter (`429`), DB-backed refresh-token `jti` rotation & logout revocation (`revoked_tokens`), HttpOnly cookies + in-memory access token. |
+| **Open Roadmap & Gatekeeper Assessment** | Implemented & Tested | All seeded English (CEFR A1–C2) and Mandarin (Pinyin, HSK 3.0 / 2.0) lessons are directly accessible on `/roadmap` and submittable; `>= 80%` unlocks next milestone progress while `< 80%` records mistakes and triggers targeted remediation drills. |
+| **FSRS v4.5 Spaced Repetition (`/vocabulary`)** | Implemented & Tested | 17-weight DSR scheduler (`compute_retrievability`, `compute_next_fsrs_parameters`), review logs, and per-user due queues. |
+| **Listening, Reading & Writing Lab** | Implemented & Tested | Dictation & comprehension tracks, Chinese compound word segmentation, Hanzi stroke practice canvas, sentence reordering, and rubric-based writing evaluation (with optional Gemini API enhancement). |
+| **Exam Preparation Center (`/exams`)** | Implemented & Tested | Timed TOEIC (`10–990`), IELTS Academic (`1.0–9.0`), HSK 3.0 (`300`), and HSK 2.0 (`300`) mock tests with cross-reference mapping and persistent `ExamAttempt` history. |
+| **Adaptive Hub & Mistake Ledger (`/analytics`)** | Implemented & Tested | 6-axis skill radar, multi-skill placement test, structured `learning_mistakes` tracking, and targeted remediation sessions. |
+| **Dictionary & Phrase Lookup (`/dictionary`)** | Implemented & Tested | Local SQLite/Postgres vocabulary search, curated sentence map, and token breakdown (`ENABLE_UNOFFICIAL_TRANSLATE_FALLBACK` disabled by default). |
+| **Speaking Practice Studio (`/speaking`)** | Text-Heuristic Mode | Conversational WebSocket / REST turn engine with implicit grammar recasting and deterministic text-rule feedback (`assessment_mode: "text_heuristic_practice"`, `acoustic_dsp_available: false`). Browser microphone input uses client-side Web Speech API if supported by the browser. |
+| **Server-Side Acoustic DSP / Neural TTS / Whisper STT** | Experimental Stub / Roadmap | No Whisper STT, F0 pitch contour DSP, or server neural TTS is bundled. `/api/v1/voice/tts` and `/api/tts` return `501 Not Implemented`; `/api/v1/voice/pronunciation-status` returns `status: "experimental_stub"` with `overall_score: null`. |
+
+---
+
+## Security Hardening Summary
+
+- **Startup Secret Enforcement:** Non-development environments (`APP_ENV != "development"`) reject default, weak, or `< 32`-character `JWT_SECRET_KEY` values at startup.
+- **Dev-Only Demo Login:** `POST /api/v1/auth/demo-login` returns `403 Forbidden` whenever `APP_ENV != "development"`.
+- **Rate Limiting & Token Revocation:** `POST /api/v1/auth/login` enforces a bounded sliding-window rate limiter (`429 Too Many Requests` + `Retry-After`). Refresh tokens use single-use rotation and `POST /api/v1/auth/logout` persists revoked `jti` claims in `revoked_tokens`.
+- **WebSocket Authentication & Ownership:** `/api/v1/voice/ws/{conversation_id}` rejects URL `?token=` query strings, rejects refresh tokens (`type != "access"`), and verifies both user identity and `AIConversation.user_id` ownership **before** calling `websocket.accept()`. Credentials are sent via `Sec-WebSocket-Protocol` (`["bearer", token]`), `Authorization` header, or HttpOnly cookie.
+- **No `localStorage` JWT Persistence:** The Next.js client keeps access tokens in module memory only and sends HttpOnly cookies (`credentials: "include"`).
+
+---
+
+## Known Limitations
+
+- **Single-Process Rate Limiter:** The login sliding-window rate limiter is stored in bounded process memory; multi-worker deployments should back it with shared Redis `INCR`/`EXPIRE` counters.
+- **Cookie CSRF Scope:** Browser sessions rely on `SameSite=Lax` HttpOnly cookies and an explicit CORS origin allowlist (`FRONTEND_URL`) rather than a separate double-submit CSRF token; cross-site top-level state-changing requests are not used.
+- **Speech Recognition & Audio Playback:** Client audio uses the browser's `SpeechRecognition` and `speechSynthesis` APIs, which depend on browser/OS voice packs and microphone permissions.
+- **Local Dev Seed Credentials:** In `APP_ENV=development`, `ensure_database_seeded()` creates a demo account (`learner@lingua.ai` / `LinguaAI@2026`). Do not run development seed defaults unchanged in public production deployments.
+
+---
+
+## Local & Docker Setup
+
+### 1. Environment Configuration
+
+```bash
+cp .env.example .env
+# In production (APP_ENV=production), set a strong >= 32-char JWT_SECRET_KEY.
+```
+
+### 2. Local Development
+
+**Backend (`apps/api`):**
+```bash
+cd apps/api
+python -m venv .venv
+# Windows: .venv\Scripts\activate  |  Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+**Frontend (`apps/web`):**
+```bash
+cd apps/web
+npm ci
+npm run dev
+```
+
+### 3. Production Docker Compose
+
+```bash
+# Ensure .env has APP_ENV=production and a strong JWT_SECRET_KEY (>= 32 chars)
+docker compose up --build
+```
+The frontend image (`apps/web/Dockerfile`) builds a production Next.js bundle (`npm run build`) and serves it with `npm run start`.
+
+---
+
+## Testing
+
+All backend tests run strictly against an isolated in-memory SQLite database (`sqlite+aiosqlite:///:memory:`) and never modify `linguaai_dev.db`.
+
+```bash
+# Backend pytest suite (Phases 1-6 E2E + Open Roadmap + Security Hardening)
+cd apps/api
+pytest -v
+
+# Frontend TypeScript check & production build
+cd apps/web
+npx tsc --noEmit
+npm run build
+```
+
+Optional vocabulary ingestion CLI (no hardcoded user paths):
+```bash
+python apps/api/scripts/ingest_real_materials.py --toeic-pdf /path/to/toeic.pdf
 ```

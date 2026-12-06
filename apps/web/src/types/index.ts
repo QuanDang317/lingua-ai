@@ -354,6 +354,8 @@ export interface WordOrSyllableAssessment {
 
 export interface TurnPronunciationDiagnostic {
   language: LanguageCode;
+  assessment_mode?: "text_heuristic_practice";
+  acoustic_dsp_available?: boolean;
   overall_score: number;
   accuracy_score: number;
   fluency_score: number;
@@ -428,6 +430,8 @@ export interface SuggestedVocabCard {
 export interface PostSessionDiagnosticReport {
   conversation_id: string;
   language_code: LanguageCode;
+  assessment_mode?: "text_heuristic_practice";
+  acoustic_dsp_available?: boolean;
   mode: VoiceModeType;
   scenario_title: string;
   target_level: string;
@@ -948,4 +952,44 @@ export interface SubmitMockTestResponse {
   weak_skill_tags: string[];
   xp_awarded: number;
   question_feedbacks: ExamQuestionFeedbackItem[];
+}
+
+// ============================================================================
+// DICTIONARY & SENTENCE TRANSLATOR WITH VOICE TYPES
+// ============================================================================
+export interface DictionaryEntryItem {
+  id: string;
+  language_code: LanguageCode;
+  term: string;
+  phonetic: string;
+  sino_vietnamese?: string | null;
+  part_of_speech: string;
+  meaning_vi: string;
+  meaning_en: string;
+  example_target: string;
+  example_phonetic: string;
+  example_vi: string;
+  level_tag: string;
+  hsk2_level_tag?: string | null;
+}
+
+export interface WordBreakdownItem {
+  token: string;
+  phonetic: string;
+  sino_vietnamese?: string | null;
+  part_of_speech: string;
+  meaning_vi: string;
+  meaning_en: string;
+  level_tag: string;
+}
+
+export interface TranslateAndAnalyzeResponse {
+  source_text: string;
+  detected_language: "zh" | "en" | "vi";
+  source_phonetic: string;
+  translation_vi: string;
+  translation_en: string;
+  translation_zh: string;
+  translation_zh_pinyin: string;
+  word_breakdown: WordBreakdownItem[];
 }

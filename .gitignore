@@ -11,9 +11,12 @@ env/
 
 # Database & Local Storage
 *.db
+*.sqlite*
 *.sqlite3
 postgres_data/
 redis_data/
+data_sources/
+.pytest_cache/
 
 # Next.js / Node
 node_modules/

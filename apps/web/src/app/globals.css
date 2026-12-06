@@ -130,6 +130,50 @@ html[data-theme="light"] .text-slate-500 {
   color: #64748b !important;
 }
 
+/* Light mode semantic alert & diagnostic boxes (prevent muddy 950 backgrounds & pastel 200/300 text washout) */
+html[data-theme="light"] [class*="bg-rose-950"] {
+  background-color: #fff1f2 !important;
+  border-color: #fecdd3 !important;
+}
+
+html[data-theme="light"] [class*="bg-emerald-950"] {
+  background-color: #ecfdf5 !important;
+  border-color: #a7f3d0 !important;
+}
+
+html[data-theme="light"] [class*="bg-amber-950"] {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+}
+
+html[data-theme="light"] [class*="bg-teal-950"] {
+  background-color: #f0fdfa !important;
+  border-color: #99f6e4 !important;
+}
+
+html[data-theme="light"] .text-rose-200,
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-400 {
+  color: #be123c !important;
+}
+
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html[data-theme="light"] .text-amber-200,
+html[data-theme="light"] .text-amber-300,
+html[data-theme="light"] .text-amber-400 {
+  color: #b45309 !important;
+}
+
+html[data-theme="light"] .text-teal-200,
+html[data-theme="light"] .text-teal-300 {
+  color: #0f766e !important;
+}
+
 /* Primary Action Buttons - Solid Teal #0F766E & Solid Sky #0284C7 with Crisp White Text */
 html[data-theme="light"] .bg-\[\#0F766E\],
 html[data-theme="light"] .bg-teal-700,

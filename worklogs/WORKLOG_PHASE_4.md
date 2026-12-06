@@ -24,15 +24,15 @@
 ## 2. Danh sách File đã xây dựng trong Phase 4
 
 ### Backend (`apps/api`)
-- [apps/api/app/schemas/adaptive.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/schemas/adaptive.py): Pydantic v2 schemas cho Placement Test, Targeted Remediation Drills, Weekly Study Points & Gamification Badges.
-- [apps/api/app/services/adaptive_service.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/services/adaptive_service.py): Logic nghiệp vụ chấm Placement Test, tự động mở khóa lộ trình, sinh bài ôn bù cá nhân hóa và cập nhật Mastery trong `learning_mistakes`.
-- [apps/api/app/api/v1/adaptive.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/adaptive.py): 5 REST API endpoints dưới `/api/v1/adaptive/*`.
-- [apps/api/app/api/v1/router.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/router.py): Tích hợp router `/adaptive`.
-- [apps/api/tests/test_phase4_adaptive_e2e.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/tests/test_phase4_adaptive_e2e.py): Bộ kiểm thử tự động End-to-End 8 bước cho Phase 4.
+- [apps/api/app/schemas/adaptive.py](../apps/api/app/schemas/adaptive.py): Pydantic v2 schemas cho Placement Test, Targeted Remediation Drills, Weekly Study Points & Gamification Badges.
+- [apps/api/app/services/adaptive_service.py](../apps/api/app/services/adaptive_service.py): Logic nghiệp vụ chấm Placement Test, tự động mở khóa lộ trình, sinh bài ôn bù cá nhân hóa và cập nhật Mastery trong `learning_mistakes`.
+- [apps/api/app/api/v1/adaptive.py](../apps/api/app/api/v1/adaptive.py): 5 REST API endpoints dưới `/api/v1/adaptive/*`.
+- [apps/api/app/api/v1/router.py](../apps/api/app/api/v1/router.py): Tích hợp router `/adaptive`.
+- [apps/api/tests/test_phase4_adaptive_e2e.py](../apps/api/tests/test_phase4_adaptive_e2e.py): Bộ kiểm thử tự động End-to-End 8 bước cho Phase 4.
 
 ### Frontend (`apps/web`)
-- [apps/web/src/types/index.ts](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/types/index.ts) & [apps/web/src/lib/api.ts](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/lib/api.ts): Bổ sung TypeScript interfaces và API methods cho `/adaptive/*`.
-- [apps/web/src/app/(app)/analytics/page.tsx](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/app/(app)/analytics/page.tsx): Nâng cấp thành trung tâm 3 phân hệ: **Bộ nhớ Lỗi sai & Ôn bù Thích ứng**, **Placement Test Đa kỹ năng**, và **Skill Radar, Streak & Badges**.
+- [apps/web/src/types/index.ts](../apps/web/src/types/index.ts) & [apps/web/src/lib/api.ts](../apps/web/src/lib/api.ts): Bổ sung TypeScript interfaces và API methods cho `/adaptive/*`.
+- [apps/web/src/app/(app)/analytics/page.tsx](../apps/web/src/app/(app)/analytics/page.tsx): Nâng cấp thành trung tâm 3 phân hệ: **Bộ nhớ Lỗi sai & Ôn bù Thích ứng**, **Placement Test Đa kỹ năng**, và **Skill Radar, Streak & Badges**.
 
 ---
 

@@ -55,10 +55,11 @@ async def run_phase2_voice_verification() -> None:
             sess_zh["injected_mistake_ids"],
         )
 
-        # 4. Test Real-Time WebSocket Voice Gateway (Handshake, Barge-in <30ms, Dual-Path Utterance)
+        # 4. Test Real-Time WebSocket Voice Gateway (Sec-WebSocket-Protocol Auth, Barge-in, Dual-Path Utterance)
         with TestClient(app) as sync_client:
             with sync_client.websocket_connect(
-                f"/api/v1/voice/ws/{conv_zh_id}?token={token}"
+                f"/api/v1/voice/ws/{conv_zh_id}",
+                subprotocols=["bearer", token],
             ) as ws:
                 connected_evt = ws.receive_json()
                 assert connected_evt["type"] == "server.connected"

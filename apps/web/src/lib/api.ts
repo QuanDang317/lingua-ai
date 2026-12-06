@@ -1,6 +1,7 @@
 import {
   AdaptiveAnalyticsHubResponse,
   DashboardOverview,
+  DictionaryEntryItem,
   EvaluateHanziStrokeResponse,
   ExamCenterOverviewResponse,
   FSRSDeckOverviewResponse,
@@ -23,6 +24,7 @@ import {
   SubmitRemediationResponse,
   SubmitWritingEvaluationResponse,
   SuggestedVocabCard,
+  TranslateAndAnalyzeResponse,
   UserMe,
   VoiceModeType,
   VoiceScenarioPreset,
@@ -35,27 +37,22 @@ const API_BASE_URL =
 export const WS_BASE_URL =
   process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/api/v1";
 
-const TOKEN_STORAGE_KEY = "linguaai_access_token";
+// In-memory access token only (never persisted to localStorage); cross-request sessions rely on HttpOnly cookies.
+let inMemoryAccessToken: string | null = null;
 
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+export function getAccessToken(): string | null {
+  return inMemoryAccessToken;
 }
 
-export function setStoredToken(token: string | null): void {
-  if (typeof window === "undefined") return;
-  if (token) {
-    window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
-  } else {
-    window.localStorage.removeItem(TOKEN_STORAGE_KEY);
-  }
+export function setAccessToken(token: string | null): void {
+  inMemoryAccessToken = token;
 }
 
 async function apiFetch<T>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const token = getStoredToken();
+  const token = getAccessToken();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options.headers as Record<string, string>),
@@ -67,6 +64,7 @@ async function apiFetch<T>(
 
   const res = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
+    credentials: "include",
     headers,
   });
 
@@ -100,7 +98,7 @@ export const apiClient = {
     }>("/auth/demo-login", {
       method: "POST",
     });
-    setStoredToken(data.tokens.access_token);
+    setAccessToken(data.tokens.access_token);
     return data;
   },
 
@@ -118,7 +116,7 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    setStoredToken(data.tokens.access_token);
+    setAccessToken(data.tokens.access_token);
     return data;
   },
 
@@ -138,8 +136,32 @@ export const apiClient = {
       method: "POST",
       body: JSON.stringify(payload),
     });
-    setStoredToken(data.tokens.access_token);
+    setAccessToken(data.tokens.access_token);
     return data;
+  },
+
+  async refreshSession(): Promise<{
+    access_token: string;
+    refresh_token: string;
+  }> {
+    const data = await apiFetch<{
+      access_token: string;
+      refresh_token: string;
+    }>("/auth/refresh", {
+      method: "POST",
+    });
+    setAccessToken(data.access_token);
+    return data;
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await apiFetch<{ status: string }>("/auth/logout", {
+        method: "POST",
+      });
+    } finally {
+      setAccessToken(null);
+    }
   },
 
   async getMe(): Promise<UserMe> {
@@ -254,9 +276,37 @@ export const apiClient = {
     });
   },
 
+  async generateSpeakingScenario(
+    language_code: LanguageCode,
+    mode?: VoiceModeType,
+    exclude_ids?: string[]
+  ): Promise<VoiceScenarioPreset> {
+    return apiFetch<VoiceScenarioPreset>("/voice/generate-scenario", {
+      method: "POST",
+      body: JSON.stringify({
+        language_code,
+        mode,
+        exclude_ids: exclude_ids || [],
+      }),
+    });
+  },
+
   // Phase 3: Listening, Reading, Writing & FSRS
   async getListeningTracks(lang: LanguageCode): Promise<ListeningTrackItem[]> {
     return apiFetch<ListeningTrackItem[]>(`/skills/listening/tracks?lang=${lang}`);
+  },
+
+  async generateListeningTrack(
+    language_code: LanguageCode,
+    exclude_ids?: string[]
+  ): Promise<ListeningTrackItem> {
+    return apiFetch<ListeningTrackItem>("/skills/listening/generate", {
+      method: "POST",
+      body: JSON.stringify({
+        language_code,
+        exclude_ids: exclude_ids || [],
+      }),
+    });
   },
 
   async submitListeningExercise(payload: {
@@ -390,6 +440,31 @@ export const apiClient = {
     answers: Record<string, string>;
   }): Promise<SubmitMockTestResponse> {
     return apiFetch<SubmitMockTestResponse>("/exams/submit", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  // Dictionary & Voice Sentence Translator
+  async searchDictionary(
+    query: string,
+    lang: "all" | LanguageCode = "all",
+    limit = 36
+  ): Promise<DictionaryEntryItem[]> {
+    const params = new URLSearchParams({
+      q: query,
+      lang,
+      limit: String(limit),
+    });
+    return apiFetch<DictionaryEntryItem[]>(`/skills/dictionary/search?${params.toString()}`);
+  },
+
+  async translateAndAnalyze(payload: {
+    text: string;
+    source_lang?: string;
+    target_lang?: string;
+  }): Promise<TranslateAndAnalyzeResponse> {
+    return apiFetch<TranslateAndAnalyzeResponse>("/skills/dictionary/translate", {
       method: "POST",
       body: JSON.stringify(payload),
     });

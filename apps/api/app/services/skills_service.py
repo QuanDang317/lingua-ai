@@ -342,6 +342,24 @@ LISTENING_CATALOG: list[ListeningTrackItem] = [
     ),
 ]
 
+from app.services.skills_catalog_expander import (  # noqa: E402
+    ADDITIONAL_HANZI_CHARS,
+    ADDITIONAL_LISTENING_TRACKS,
+    ADDITIONAL_READING_PASSAGES,
+    ADDITIONAL_SENTENCE_REORDERS,
+    EXTRA_LISTENING_ITEMS_BY_TRACK,
+    EXTRA_READING_QUESTIONS_BY_PASSAGE,
+)
+
+for _track in LISTENING_CATALOG:
+    _extra = EXTRA_LISTENING_ITEMS_BY_TRACK.get(_track.track_id)
+    if _extra:
+        _track.sentences.extend(_extra.get("sentences", []))
+        _track.dictation_blanks.extend(_extra.get("dictation_blanks", []))
+        _track.quiz_questions.extend(_extra.get("quiz_questions", []))
+
+LISTENING_CATALOG.extend(ADDITIONAL_LISTENING_TRACKS)
+
 
 def list_listening_tracks(language_code: str) -> list[ListeningTrackItem]:
     return [t for t in LISTENING_CATALOG if t.language_code == language_code]
@@ -361,10 +379,20 @@ async def submit_listening_exercise(
 
     diagnostics: list[ListeningDiagnosticItem] = []
     failed_tags: list[str] = []
-    total_items = len(track.dictation_blanks) + len(track.quiz_questions)
+    blanks_to_eval = (
+        [b for b in track.dictation_blanks if b.blank_id in payload.dictation_answers]
+        if payload.dictation_answers
+        else track.dictation_blanks
+    )
+    quizzes_to_eval = (
+        [q for q in track.quiz_questions if q.question_id in payload.quiz_answers]
+        if payload.quiz_answers
+        else track.quiz_questions
+    )
+    total_items = len(blanks_to_eval) + len(quizzes_to_eval)
     correct_count = 0
 
-    for blank in track.dictation_blanks:
+    for blank in blanks_to_eval:
         raw_ans = payload.dictation_answers.get(blank.blank_id, "").strip()
         is_ok = raw_ans.lower() == blank.expected_word.lower()
         if is_ok:
@@ -383,7 +411,7 @@ async def submit_listening_exercise(
             )
         )
 
-    for q in track.quiz_questions:
+    for q in quizzes_to_eval:
         raw_ans = payload.quiz_answers.get(q.question_id, "").strip()
         is_ok = raw_ans == q.correct_answer
         if is_ok:
@@ -937,6 +965,13 @@ READING_CATALOG: list[ReadingPassageItem] = [
     ),
 ]
 
+for _p in READING_CATALOG:
+    _extra_q = EXTRA_READING_QUESTIONS_BY_PASSAGE.get(_p.passage_id)
+    if _extra_q:
+        _p.questions.extend(_extra_q)
+
+READING_CATALOG.extend(ADDITIONAL_READING_PASSAGES)
+
 
 def list_reading_passages(language_code: str) -> list[ReadingPassageItem]:
     return [p for p in READING_CATALOG if p.language_code == language_code]
@@ -957,8 +992,13 @@ async def submit_reading_quiz(
         )
 
     feedbacks: list[ReadingQuestionFeedback] = []
+    questions_to_eval = (
+        [q for q in passage.questions if q.question_id in payload.answers]
+        if payload.answers
+        else passage.questions
+    )
     correct_count = 0
-    for q in passage.questions:
+    for q in questions_to_eval:
         ans = payload.answers.get(q.question_id, "").strip()
         is_ok = ans == q.correct_answer
         if is_ok:
@@ -975,7 +1015,7 @@ async def submit_reading_quiz(
             )
         )
 
-    score = round((correct_count / max(1, len(passage.questions))) * 100.0, 1)
+    score = round((correct_count / max(1, len(questions_to_eval))) * 100.0, 1)
     xp = 30 if score >= 80 else 15
 
     profile = (
@@ -1132,6 +1172,9 @@ SENTENCE_REORDER_CATALOG: list[SentenceReorderItem] = [
         skill_tag="en_negative_inversion_not_only",
     ),
 ]
+
+HANZI_STROKE_CATALOG.extend(ADDITIONAL_HANZI_CHARS)
+SENTENCE_REORDER_CATALOG.extend(ADDITIONAL_SENTENCE_REORDERS)
 
 WRITING_TASK_PROMPTS: list[WritingTaskPrompt] = [
     WritingTaskPrompt(

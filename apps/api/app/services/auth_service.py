@@ -10,13 +10,13 @@ from app.core.config import settings
 from app.core.security import (
     create_access_token,
     create_refresh_token,
-    decode_token,
+    decode_refresh_token,
     hash_password,
     verify_password,
 )
 from app.models.curriculum import Course, LearningPath, Lesson, ProficiencyLevel
 from app.models.progress import LearningProgress, SkillAssessment
-from app.models.user import User, UserProfile
+from app.models.user import RevokedToken, User, UserProfile
 from app.models.vocabulary import UserVocabulary, Vocabulary
 from app.schemas.auth import LoginRequest, RegisterRequest, TokenResponse
 
@@ -194,15 +194,31 @@ async def authenticate_user(db: AsyncSession, payload: LoginRequest) -> tuple[Us
 
 async def refresh_access_token(db: AsyncSession, refresh_token_str: str) -> TokenResponse:
     try:
-        decoded = decode_token(refresh_token_str)
-        if decoded.get("type") != "refresh":
-            raise ValueError("Invalid token type")
+        decoded = decode_refresh_token(refresh_token_str)
+        jti = str(decoded.get("jti") or "").strip()
+        if not jti:
+            raise ValueError("Missing jti claim")
         user_id = uuid.UUID(decoded["sub"])
+        exp_ts = decoded.get("exp")
+        expires_at = (
+            datetime.fromtimestamp(int(exp_ts), tz=timezone.utc)
+            if exp_ts is not None
+            else datetime.now(timezone.utc)
+        )
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token không hợp lệ hoặc đã hết hạn.",
         ) from exc
+
+    revoked = (
+        await db.execute(select(RevokedToken).where(RevokedToken.jti == jti))
+    ).scalar_one_or_none()
+    if revoked is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token đã bị thu hồi hoặc đã được sử dụng.",
+        )
 
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user or not user.is_active:
@@ -211,8 +227,37 @@ async def refresh_access_token(db: AsyncSession, refresh_token_str: str) -> Toke
             detail="Không tìm thấy người dùng hợp lệ.",
         )
 
+    # Rotate refresh token: persist old JTI in DB blocklist so it cannot be replayed.
+    db.add(RevokedToken(jti=jti, user_id=user.id, expires_at=expires_at))
+    await db.commit()
+
     return TokenResponse(
         access_token=create_access_token(user.id, {"email": user.email}),
         refresh_token=create_refresh_token(user.id),
         expires_in_minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES,
     )
+
+
+async def revoke_refresh_token(db: AsyncSession, refresh_token_str: str) -> None:
+    """Persist a refresh token JTI into the revocation table on logout."""
+    try:
+        decoded = decode_refresh_token(refresh_token_str)
+        jti = str(decoded.get("jti") or "").strip()
+        if not jti:
+            return
+        user_id = uuid.UUID(decoded["sub"])
+        exp_ts = decoded.get("exp")
+        expires_at = (
+            datetime.fromtimestamp(int(exp_ts), tz=timezone.utc)
+            if exp_ts is not None
+            else datetime.now(timezone.utc)
+        )
+    except Exception:
+        return
+
+    existing = (
+        await db.execute(select(RevokedToken).where(RevokedToken.jti == jti))
+    ).scalar_one_or_none()
+    if existing is None:
+        db.add(RevokedToken(jti=jti, user_id=user_id, expires_at=expires_at))
+        await db.commit()

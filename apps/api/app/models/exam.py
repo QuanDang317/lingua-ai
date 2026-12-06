@@ -64,3 +64,5 @@ class ExamAttempt(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     rubric_feedback_json: Mapped[dict[str, Any]] = mapped_column(
         JSONBType, nullable=False, default=dict
     )
+
+    mock_test: Mapped["MockTest"] = relationship("MockTest")

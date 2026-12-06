@@ -29,19 +29,19 @@
 ## 2. Danh sách File đã xây dựng trong Phase 3
 
 ### Backend (`apps/api`)
-- [apps/api/app/schemas/skills.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/schemas/skills.py): Toàn bộ Pydantic v2 schemas cho Listening, Reading Word Segmentation, Writing Rubric Grader, Hanzi Stroke Order và FSRS v4.5.
-- [apps/api/app/services/fsrs_service.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/services/fsrs_service.py): Bộ lập lịch toán học FSRS v4.5 (`compute_retrievability`, `compute_next_fsrs_parameters`, `get_fsrs_deck_overview`, `submit_fsrs_card_review`).
-- [apps/api/app/services/skills_service.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/services/skills_service.py): Logic nghiệp vụ và kho học liệu thực tế cho Listening Lab, Reading Segmentation, Writing Grader & Hanzi Stroke Evaluation.
-- [apps/api/app/api/v1/skills.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/skills.py): 9 REST API endpoints под `/api/v1/skills/*`.
-- [apps/api/app/api/v1/router.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/app/api/v1/router.py): Tích hợp router `/skills`.
-- [apps/api/tests/test_phase3_skills_fsrs_e2e.py](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/api/tests/test_phase3_skills_fsrs_e2e.py): Bộ kiểm thử tự động End-to-End 9 bước cho toàn bộ Phase 3.
+- [apps/api/app/schemas/skills.py](../apps/api/app/schemas/skills.py): Toàn bộ Pydantic v2 schemas cho Listening, Reading Word Segmentation, Writing Rubric Grader, Hanzi Stroke Order và FSRS v4.5.
+- [apps/api/app/services/fsrs_service.py](../apps/api/app/services/fsrs_service.py): Bộ lập lịch toán học FSRS v4.5 (`compute_retrievability`, `compute_next_fsrs_parameters`, `get_fsrs_deck_overview`, `submit_fsrs_card_review`).
+- [apps/api/app/services/skills_service.py](../apps/api/app/services/skills_service.py): Logic nghiệp vụ và kho học liệu thực tế cho Listening Lab, Reading Segmentation, Writing Grader & Hanzi Stroke Evaluation.
+- [apps/api/app/api/v1/skills.py](../apps/api/app/api/v1/skills.py): 9 REST API endpoints под `/api/v1/skills/*`.
+- [apps/api/app/api/v1/router.py](../apps/api/app/api/v1/router.py): Tích hợp router `/skills`.
+- [apps/api/tests/test_phase3_skills_fsrs_e2e.py](../apps/api/tests/test_phase3_skills_fsrs_e2e.py): Bộ kiểm thử tự động End-to-End 9 bước cho toàn bộ Phase 3.
 
 ### Frontend (`apps/web`)
-- [apps/web/src/types/index.ts](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/types/index.ts) & [apps/web/src/lib/api.ts](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/lib/api.ts): Bổ sung đầy đủ TypeScript interfaces và API client methods cho Phase 3.
-- [apps/web/src/app/(app)/listening/page.tsx](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/app/(app)/listening/page.tsx): Giao diện Smart Listening Lab.
-- [apps/web/src/app/(app)/reading/page.tsx](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/app/(app)/reading/page.tsx): Giao diện Interactive Reading & Chinese Word Segmentation.
-- [apps/web/src/app/(app)/writing/page.tsx](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/app/(app)/writing/page.tsx): Giao diện AI Writing Grader, Sentence Reordering & Hanzi Stroke Order Canvas.
-- [apps/web/src/app/(app)/vocabulary/page.tsx](file:///c:/Users/win10/Desktop/Chinese%20+%20English/apps/web/src/app/(app)/vocabulary/page.tsx): Giao diện FSRS v4.5 Spaced Repetition Flashcard Studio.
+- [apps/web/src/types/index.ts](../apps/web/src/types/index.ts) & [apps/web/src/lib/api.ts](../apps/web/src/lib/api.ts): Bổ sung đầy đủ TypeScript interfaces và API client methods cho Phase 3.
+- [apps/web/src/app/(app)/listening/page.tsx](../apps/web/src/app/(app)/listening/page.tsx): Giao diện Smart Listening Lab.
+- [apps/web/src/app/(app)/reading/page.tsx](../apps/web/src/app/(app)/reading/page.tsx): Giao diện Interactive Reading & Chinese Word Segmentation.
+- [apps/web/src/app/(app)/writing/page.tsx](../apps/web/src/app/(app)/writing/page.tsx): Giao diện AI Writing Grader, Sentence Reordering & Hanzi Stroke Order Canvas.
+- [apps/web/src/app/(app)/vocabulary/page.tsx](../apps/web/src/app/(app)/vocabulary/page.tsx): Giao diện FSRS v4.5 Spaced Repetition Flashcard Studio.
 
 ---
 

@@ -57,7 +57,7 @@
 
 Chạy lệnh kiểm thử:
 ```powershell
-cd "c:\Users\win10\Desktop\Chinese + English\apps\api"
+cd "apps/api"
 .\.venv\Scripts\python.exe -m tests.test_phase2_voice_e2e
 ```
 

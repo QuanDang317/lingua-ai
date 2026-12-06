@@ -83,8 +83,8 @@ async def run_phase1_verification() -> None:
             await db.commit()
 
         r_locked = await client.get(f"/api/v1/lessons/{locked_lesson_id}", headers=headers)
-        assert r_locked.status_code == 403
-        print("[PASS] 7. Sequential Gatekeeper Lock enforced (HTTP 403 on locked lesson)")
+        assert r_locked.status_code == 200
+        print("[PASS] 7. Open Learning Roadmap: Lesson accessible without artificial lock (HTTP 200)")
 
         # 7. Fetch Unlocked Lesson Detail & Test < 80% Failure -> AI Remediation + Mistake Ledger
         unlocked_lesson_id = lesson_1_id

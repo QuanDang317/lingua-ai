@@ -1,5 +1,5 @@
 from app.ai.interfaces.llm import LLMProvider, PronunciationProvider
-from app.ai.providers.llm_providers import AcousticDSPAndPhonemeGrader, HybridLLMAdapter
+from app.ai.providers.llm_providers import ExperimentalPronunciationStub, HybridLLMAdapter
 from app.core.config import settings
 
 
@@ -18,15 +18,15 @@ class AIProviderFactory:
     @classmethod
     def get_pronunciation_provider(cls) -> PronunciationProvider:
         if cls._pronunciation_instance is None:
-            cls._pronunciation_instance = AcousticDSPAndPhonemeGrader()
+            cls._pronunciation_instance = ExperimentalPronunciationStub()
         return cls._pronunciation_instance
 
     @classmethod
     def status_summary(cls) -> dict[str, str]:
         return {
             "llm_provider": cls.get_llm_provider().provider_name,
-            "voice_realtime_provider": settings.VOICE_REALTIME_PROVIDER,
+            "voice_realtime_provider": "text_turn_gateway (no_live_audio_dsp)",
             "pronunciation_provider": cls.get_pronunciation_provider().provider_name,
-            "stt_provider": settings.STT_PROVIDER,
-            "tts_provider": settings.TTS_PROVIDER,
+            "stt_provider": "browser_web_speech_api (client_side)",
+            "tts_provider": "browser_web_speech_api (client_side)",
         }
