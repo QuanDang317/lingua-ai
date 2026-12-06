@@ -32,8 +32,8 @@ jobs:
       - name: Run offline pytest suite (isolated in-memory SQLite, zero secrets)
         env:
           APP_ENV: development
-          DATABASE_URL: sqlite+aiosqlite:///:memory:
-          LOCAL_SQLITE_URL: sqlite+aiosqlite:///:memory:
+          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+          LOCAL_SQLITE_URL: "sqlite+aiosqlite:///:memory:"
           AUTO_FALLBACK_SQLITE: "false"
           GEMINI_API_KEY: ""
         run: |
