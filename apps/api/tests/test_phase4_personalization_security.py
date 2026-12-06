@@ -14,7 +14,7 @@ from app.core.database import AsyncSessionLocal
 from app.core.redis import cache_store
 from app.core.security import check_rate_limit, reset_rate_limiters
 from app.main import app
-from app.models.progress import LearningMistake, SkillAssessment
+from app.models.progress import ExerciseAttempt, LearningMistake, SkillAssessment
 from app.models.vocabulary import UserVocabulary
 
 
@@ -495,3 +495,180 @@ def test_rate_limiter_register_and_ai_generate_429_plus_redis_path(
         assert fake_redis.expiries["rl:unit:redis"] == 45
 
     asyncio.run(_check_redis())
+
+
+def test_remedial_generation_per_user_quota_429_and_gatekeeper_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """_call_gemini_remedial consumes per-user quota; roadmap returns 429 while gatekeeper falls back cleanly."""
+    monkeypatch.setattr(settings, "LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-remedial-quota-key")
+    monkeypatch.setattr(settings, "GEMINI_DAILY_QUOTA_PER_USER", 1)
+
+    with TestClient(app) as client:
+        user, access, _refresh = _register_user(client, "rem-quota")
+        headers = {"Authorization": f"Bearer {access}"}
+        uid = uuid.UUID(user["id"])
+
+        # 1st remedial generation consumes the user's daily quota (limit=1) -> 200
+        r_first = client.post(
+            "/api/v1/roadmap/generate-remedial",
+            headers=headers,
+            json={
+                "language_code": "en",
+                "skill_tags": ["en_present_simple"],
+                "recent_mistake_examples": ["She go to school"],
+            },
+        )
+        assert r_first.status_code == 200, r_first.text
+        assert len(r_first.json()["drills"]) >= 1
+
+        # 2nd remedial generation exceeds daily quota -> HTTP 429
+        r_second = client.post(
+            "/api/v1/roadmap/generate-remedial",
+            headers=headers,
+            json={
+                "language_code": "en",
+                "skill_tags": ["en_past_simple"],
+                "recent_mistake_examples": ["Yesterday I go"],
+            },
+        )
+        assert r_second.status_code == 429, r_second.text
+
+        # Gatekeeper lesson fail under exhausted quota must NOT crash submission; flags fallback + quota_exceeded
+        road = client.get("/api/v1/roadmap?lang=en", headers=headers).json()
+        lesson_id = road["levels"][0]["courses"][0]["lessons"][0]["id"]
+        lesson_detail = client.get(f"/api/v1/lessons/{lesson_id}", headers=headers).json()
+        ex = lesson_detail["exercises"][0]
+
+        sub = client.post(
+            f"/api/v1/lessons/{lesson_id}/submit",
+            headers=headers,
+            json={
+                "exercise_id": ex["id"],
+                "answers": [{"question_id": q["id"], "user_answer": "__wrong__"} for q in ex["questions"]],
+            },
+        )
+        assert sub.status_code == 200, sub.text
+        sub_data = sub.json()
+        assert sub_data["passed"] is False
+        assert len(sub_data["remedial_drills"]) >= 1
+        attempt_id = uuid.UUID(sub_data["attempt_id"])
+
+        async def _verify_attempt_flags() -> dict[str, Any]:
+            async with AsyncSessionLocal() as db:
+                row = (
+                    await db.execute(
+                        select(ExerciseAttempt).where(
+                            ExerciseAttempt.id == attempt_id,
+                            ExerciseAttempt.user_id == uid,
+                        )
+                    )
+                ).scalar_one()
+                return dict(row.remedial_payload_json or {})
+
+        remedial_json = asyncio.run(_verify_attempt_flags())
+        assert remedial_json.get("fallback") is True
+        assert remedial_json.get("quota_exceeded") is True
+
+
+def test_voice_turn_speaking_score_grounded_and_drops_on_mistakes() -> None:
+    """Repeated grammar mistakes or trivial utterances pull speaking_score DOWN; clean turns cap < 90."""
+    with TestClient(app) as client:
+        user, access, _refresh = _register_user(client, "voice-score-ground", lang="en")
+        headers = {"Authorization": f"Bearer {access}"}
+        uid = uuid.UUID(user["id"])
+
+        async def _set_speaking_score(target_uid: uuid.UUID, score: float) -> None:
+            async with AsyncSessionLocal() as db:
+                sa = (
+                    await db.execute(
+                        select(SkillAssessment).where(
+                            SkillAssessment.user_id == target_uid,
+                            SkillAssessment.language_code == "en",
+                        )
+                    )
+                ).scalar_one()
+                sa.speaking_score = score
+                await db.commit()
+
+        async def _get_speaking_score(target_uid: uuid.UUID) -> float:
+            async with AsyncSessionLocal() as db:
+                sa = (
+                    await db.execute(
+                        select(SkillAssessment).where(
+                            SkillAssessment.user_id == target_uid,
+                            SkillAssessment.language_code == "en",
+                        )
+                    )
+                ).scalar_one()
+                return sa.speaking_score
+
+        asyncio.run(_set_speaking_score(uid, 80.0))
+        sess = client.post(
+            "/api/v1/voice/sessions",
+            headers=headers,
+            json={"language_code": "en", "mode": "ielts_speaking"},
+        )
+        assert sess.status_code == 201
+        conv_id = sess.json()["conversation_id"]
+
+        # Repeated turns with grammar mistakes must pull speaking_score DOWN (never +0.5)
+        r_turn1 = client.post(
+            f"/api/v1/voice/sessions/{conv_id}/turn",
+            headers=headers,
+            json={
+                "spoken_text": "Yesterday I go to the office early and meet my manager.",
+                "audio_duration_ms": 3000,
+            },
+        )
+        assert r_turn1.status_code == 200, r_turn1.text
+        score_after_turn1 = asyncio.run(_get_speaking_score(uid))
+        assert score_after_turn1 < 80.0
+
+        r_turn2 = client.post(
+            f"/api/v1/voice/sessions/{conv_id}/turn",
+            headers=headers,
+            json={
+                "spoken_text": "Yesterday I go to the office again and meet my manager.",
+                "audio_duration_ms": 3000,
+            },
+        )
+        assert r_turn2.status_code == 200, r_turn2.text
+        score_after_turn2 = asyncio.run(_get_speaking_score(uid))
+        assert score_after_turn2 < score_after_turn1
+
+        # Trivial utterance (< 3 words) pulls score down and caps actual <= 35.0
+        r_trivial = client.post(
+            f"/api/v1/voice/sessions/{conv_id}/turn",
+            headers=headers,
+            json={"spoken_text": "Okay.", "audio_duration_ms": 800},
+        )
+        assert r_trivial.status_code == 200, r_trivial.text
+        score_after_trivial = asyncio.run(_get_speaking_score(uid))
+        assert score_after_trivial < score_after_turn2
+
+        # Substantive error-free turn on fresh user (0.0 start) stays honestly bounded < 90.0
+        user_clean, access_clean, _ = _register_user(client, "voice-score-clean", lang="en")
+        h_clean = {"Authorization": f"Bearer {access_clean}"}
+        uid_clean = uuid.UUID(user_clean["id"])
+        sess_clean = client.post(
+            "/api/v1/voice/sessions",
+            headers=h_clean,
+            json={"language_code": "en", "mode": "daily_scenario"},
+        )
+        assert sess_clean.status_code == 201
+        r_clean_turn = client.post(
+            f"/api/v1/voice/sessions/{sess_clean.json()['conversation_id']}/turn",
+            headers=h_clean,
+            json={
+                "spoken_text": (
+                    "Last month I collaborated with our engineering team to launch a real-time "
+                    "analytics dashboard for enterprise customers."
+                ),
+                "audio_duration_ms": 4200,
+            },
+        )
+        assert r_clean_turn.status_code == 200, r_clean_turn.text
+        clean_score = asyncio.run(_get_speaking_score(uid_clean))
+        assert 60.0 <= clean_score < 90.0

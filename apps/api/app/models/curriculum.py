@@ -58,7 +58,7 @@ class ProficiencyLevel(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     description: Mapped[str] = mapped_column(Text, nullable=False)
     order_index: Mapped[int] = mapped_column(Integer, nullable=False)
     passing_score_percent: Mapped[int] = mapped_column(Integer, nullable=False, default=80)
-    cefr_equivalent: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cefr_equivalent: Mapped[str | None] = mapped_column(String(100), nullable=True)
     hsk2_equivalent: Mapped[str | None] = mapped_column(String(100), nullable=True)
     standard_comparison_json: Mapped[dict[str, Any]] = mapped_column(
         JSONBType, nullable=False, default=dict

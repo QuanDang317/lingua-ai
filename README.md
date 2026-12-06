@@ -24,7 +24,7 @@ flowchart LR
     end
 
     subgraph Data["Persistence & External AI"]
-        DB[("PostgreSQL 16 / Async SQLite<br/>24 ORM Tables • Alembic 0001–0002")]
+        DB[("PostgreSQL 16 / Async SQLite<br/>24 ORM Tables • Alembic 0001–0003")]
         Cache[("Redis 7 / In-Memory Fallback<br/>AI Cache • Daily Quota • Rate Limit")]
         Gemini["Google Gemini API<br/>gemini-3.5-flash-lite (x-goog-api-key)"]
     end
@@ -55,7 +55,8 @@ flowchart LR
 | **Dynamic AI Exercise Generation (4 Skills)** | Powered by `gemini-3.5-flash-lite` (`x-goog-api-key` header) for **Listening, Speaking, Reading, Writing** plus **Gemini Writing Evaluation**. Enforces Pydantic v2 structured output, domain/Hanzi/MCQ answer verification, SHA-256 duplicate prevention, DB persistence in `generated_exercises`, Redis/memory caching, bounded retry, daily per-user quota, and honest HTTP `503`/`429` errors with zero fake fallback. |
 | **Cascaded Real-Time Voice Tutor (Online-Only)** | Browser `getUserMedia` + `AudioContext` `AnalyserNode` RMS waveform/VAD -> Browser `SpeechRecognition` (`interimResults=true`, EN/ZH) -> FastAPI WebSocket (Origin CSWSH check, Bearer/subprotocol/cookie auth, `asyncio.Event` safe barge-in cancellation, exponential backoff auto-reconnect) -> Gemini `gemini-3.5-flash-lite` with **Active Memory Injection** from real `LearningMistake` records -> Browser `speechSynthesis` (`onstart`/`onend`/`onerror` lifecycle + barge-in interruption + live p50/p95 & first-audio latency HUD). |
 | **FSRS v4.5 & Honest Analytics** | 17-weight DSR algorithm (`R = (1 + t / (9 * S))^-1`), live time-decayed retention (`now - last_reviewed_at`), `LearningMistake` ledger, weak-area recommendations, and honest zero-state Dashboard & Analytics (zero hardcoded fake weekly series, badges, or fallback scores). |
-| **Security & Production Hardening** | `bcrypt` (12 rounds), HS256 JWT with `type` separation (`access` vs `refresh`), refresh token rotation & DB revocation (`revoked_tokens`), dev-only `/auth/demo-login`, CSRF `Origin`/`Referer` enforcement for cookie-authenticated mutations, `Strict-Transport-Security` outside development, Redis-ready sliding-window rate limiting (`/login`, `/register`, `/refresh`, AI generate, WS connect), Alembic migration `0002_add_generated_exercises`, non-root multi-stage Dockerfiles + `HEALTHCHECK`, and GitHub Actions CI. |
+| **Security & Production Hardening** | `bcrypt` (12 rounds), HS256 JWT with `type` separation (`access` vs `refresh`), refresh token rotation & DB revocation (`revoked_tokens`), dev-only `/auth/demo-login`, CSRF `Origin`/`Referer` enforcement for cookie-authenticated mutations (including `/auth/refresh` & `/auth/logout`), `Strict-Transport-Security` outside development, Redis-ready sliding-window rate limiting (`/login`, `/register`, `/refresh`, AI generate, WS connect), `AUTO_FALLBACK_SQLITE` gated to `development`, Alembic migrations `0001`–`0003`, non-root multi-stage Dockerfiles (`appuser` / `node`) + `HEALTHCHECK`, and GitHub Actions CI. |
+| **Docker Production Stack (4 Services)** | Verified live with `docker compose up --build -d`: `postgres:16-alpine`, `redis:7-alpine`, `api` (`uid=1000(appuser)`), and `web` (`uid=1000(node)`) all `healthy`, Alembic `0003_widen_cefr_columns (head)` applied on PostgreSQL 16 (`25` tables), `/api/v1/health` reporting PostgreSQL + Redis connected. See [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md). |
 
 ### UNSUPPORTED (Explicitly Disclosed)
 
@@ -67,7 +68,6 @@ flowchart LR
 | **Automated Hanzi Stroke-Order Verification** | **UNSUPPORTED.** The Writing canvas currently counts user strokes and displays reference guides (`stroke_order_guide`) rather than grading directional stroke sequence. |
 | **Offline AI / Offline Voice Tutor** | **UNSUPPORTED.** Requires online browser speech services and Gemini API connectivity. |
 | **IELTS General Training & TOEIC Writing** | **UNSUPPORTED.** Exam center supports IELTS Academic, TOEIC L&R, HSK 3.0 / 2.0, and HSKK mocks only. |
-| **Docker Compose Live Runtime Smoke Test** | **BLOCKED locally.** `docker compose config -q` schema/syntax validation **PASSED**, but live container startup could not execute because the local Docker Desktop engine (`//./pipe/dockerDesktopLinuxEngine`) was not running. |
 
 ---
 
@@ -97,12 +97,13 @@ All measurements below were recorded directly against live `gemini-3.5-flash-lit
 
 | Check | Command | Verified Result |
 | :--- | :--- | :--- |
-| **Backend Unit & Integration (`pytest`)** | `cd apps/api && pytest -v` | **`39 passed`** (20 baseline + 19 Phase 1–4 tests, isolated `:memory:` DB) |
-| **Backend Master E2E Script** | `cd apps/api && python -m tests.run_all_e2e` | **`46/46 checks passed`** (Phases 1–6) |
+| **Backend Offline Suite (`pytest`)** | `cd apps/api && pytest -m "not live_gemini" -q` | **`41 passed`** (deterministic offline with `GEMINI_API_KEY=""`, isolated `:memory:` DB, 0 live calls) |
+| **Backend Live Gemini Integration** | `RUN_LIVE_GEMINI_TESTS=1 pytest -m live_gemini -v` | **`4 passed`** (strictly quota-capped at 5 live `gemini-3.5-flash-lite` requests) |
+| **Backend Master E2E Script** | `cd apps/api && python -m tests.run_all_e2e` | **`46/46 checks passed`** (offline deterministic in CI, Phases 1–6) |
 | **Frontend Typecheck & Production Build** | `cd apps/web && npx tsc --noEmit && npm run build` | **`0` TypeScript errors**, **`15/15` routes** built |
-| **Playwright Browser E2E** | `cd apps/web && npx playwright test` | **`9 passed, 1 skipped`** (mobile-only on desktop), **`0 failed`** (`linguaai_dev.db` SHA-256 untouched) |
-| **Alembic Migration Round-Trip** | `alembic upgrade head -> downgrade -1 -> upgrade head` | **PASS** (covers `0001` & `0002_add_generated_exercises`) |
-| **Docker Compose Validation** | `docker compose config -q` | **PASS** (live runtime smoke test **BLOCKED** — Docker Desktop daemon stopped) |
+| **Playwright Browser E2E (Docker Stack)** | `DOCKER_ACCEPTANCE=1 E2E_BASE_URL=http://localhost:13000 npx playwright test` | **`11 passed, 3 skipped`** (viewport filters), **`0 failed`** on live Postgres 16 + Redis 7 + non-root API/Web containers (`linguaai_dev.db` SHA-256 untouched) |
+| **Alembic Migration Round-Trip** | `alembic upgrade head -> downgrade -1 -> upgrade head` | **PASS** on live PostgreSQL 16 (`0003_widen_cefr_columns (head)`) and isolated SQLite |
+| **Docker Compose Full Runtime** | `docker compose up --build -d` + `/api/v1/health` | **PASS** (4/4 containers `healthy`, non-root `uid=1000`, Postgres + Redis live). Full evidence in [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md). |
 
 ---
 

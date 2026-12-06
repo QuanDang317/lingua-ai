@@ -99,7 +99,7 @@ class SkillAssessment(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     vocabulary_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     grammar_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     current_level_code: Mapped[str] = mapped_column(String(30), nullable=False, default="A1")
-    cefr_estimate: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    cefr_estimate: Mapped[str | None] = mapped_column(String(100), nullable=True)
     hsk3_estimate: Mapped[str | None] = mapped_column(String(50), nullable=True)
     hsk2_estimate: Mapped[str | None] = mapped_column(String(50), nullable=True)
     weak_skill_tags: Mapped[list[str]] = mapped_column(JSONBType, nullable=False, default=list)

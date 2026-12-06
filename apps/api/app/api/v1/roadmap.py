@@ -1,8 +1,9 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.factory import AIProviderFactory
+from app.ai.gemini_client import GeminiQuotaExceededError
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.models.progress import LearningMistake
@@ -37,11 +38,18 @@ async def generate_remedial_endpoint(
 ) -> GenerateRemedialResponse:
     """Generate targeted AI remedial exercises and preview the Active Memory Injection prompt."""
     llm = AIProviderFactory.get_llm_provider()
-    remedial_data = await llm.generate_remedial_drills(
-        language_code=payload.language_code,
-        failed_skill_tags=payload.skill_tags,
-        mistake_examples=payload.recent_mistake_examples,
-    )
+    try:
+        remedial_data = await llm.generate_remedial_drills(
+            language_code=payload.language_code,
+            failed_skill_tags=payload.skill_tags,
+            mistake_examples=payload.recent_mistake_examples,
+            user_id=current_user.id,
+        )
+    except GeminiQuotaExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=exc.detail,
+        ) from exc
 
     mistakes_rows = (
         await db.execute(

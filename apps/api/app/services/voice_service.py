@@ -13,6 +13,7 @@ from sqlalchemy.orm import selectinload
 
 from app.ai.factory import AIProviderFactory
 from app.ai.providers.voice_providers import dual_path_voice_engine
+from app.services.assessment_service import _blend_skill_score
 from app.models.progress import LearningMistake, SkillAssessment
 from app.models.user import UserProfile
 from app.models.vocabulary import UserVocabulary, Vocabulary
@@ -442,6 +443,33 @@ async def get_voice_session_detail(
     )
 
 
+def _compute_voice_turn_skill_score(
+    language_code: str,
+    spoken_text: str,
+    has_mistake: bool,
+    issue_count: int,
+) -> float:
+    """Compute a grounded, non-inflating turn score from text/grammar evidence (acoustic scoring UNSUPPORTED)."""
+    cleaned = spoken_text.strip()
+    if language_code == "zh":
+        hanzi_count = sum(1 for ch in cleaned if "\u4e00" <= ch <= "\u9fff")
+        length_units = hanzi_count if hanzi_count > 0 else len(cleaned.replace(" ", ""))
+        is_trivial = length_units < 4
+    else:
+        words = [w for w in cleaned.split() if w.strip()]
+        length_units = len(words)
+        is_trivial = length_units < 3
+
+    if has_mistake:
+        base_score = max(20.0, 55.0 - 10.0 * max(0, issue_count - 1))
+        return round(min(35.0, base_score) if is_trivial else base_score, 1)
+
+    if is_trivial:
+        return round(min(35.0, 20.0 + length_units * 5.0), 1)
+
+    return round(min(88.0, 62.0 + min(26.0, length_units * 2.5)), 1)
+
+
 async def process_voice_turn(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -709,8 +737,13 @@ async def process_voice_turn(
         )
     ).scalar_one_or_none()
     if skill_row:
-        delta = 1.5 if not gram_diag.has_mistake else 0.5
-        skill_row.speaking_score = min(100.0, round(skill_row.speaking_score + delta, 1))
+        actual_turn_score = _compute_voice_turn_skill_score(
+            language_code=conv_lang,
+            spoken_text=payload.spoken_text,
+            has_mistake=bool(gram_diag.has_mistake or grammar_correction_layer.has_errors),
+            issue_count=len(grammar_correction_layer.issues),
+        )
+        skill_row.speaking_score = _blend_skill_score(skill_row.speaking_score, actual_turn_score)
 
     await db.commit()
     await db.refresh(user_msg)

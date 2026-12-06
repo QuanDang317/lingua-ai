@@ -24,7 +24,7 @@ flowchart LR
     end
 
     subgraph Data["Lưu trữ & AI Bên ngoài"]
-        DB[("PostgreSQL 16 / Async SQLite<br/>24 Bảng ORM • Alembic 0001–0002")]
+        DB[("PostgreSQL 16 / Async SQLite<br/>24 Bảng ORM • Alembic 0001–0003")]
         Cache[("Redis 7 / In-Memory Fallback<br/>Cache AI • Quota ngày • Rate Limit")]
         Gemini["Google Gemini API<br/>gemini-3.5-flash-lite (x-goog-api-key)"]
     end
@@ -55,7 +55,8 @@ flowchart LR
 | **Sinh Bài tập AI Động (4 Kỹ năng)** | Sử dụng `gemini-3.5-flash-lite` (header `x-goog-api-key`) cho **Nghe, Nói, Đọc, Viết** và **Chấm bài Viết bằng Gemini**. Kiểm tra chặt bằng Pydantic v2, kiểm tra ngôn ngữ/Hanzi/đáp án trắc nghiệm, chống trùng lặp bằng SHA-256, lưu DB vào bảng `generated_exercises`, cache Redis/memory, retry giới hạn, quota ngày theo người dùng, và trả lỗi trung thực HTTP `503`/`429` (không dùng fallback giả). |
 | **Gia sư Giọng nói Cascaded (Chỉ trực tuyến)** | Trình duyệt `getUserMedia` + `AudioContext` `AnalyserNode` (waveform RMS/VAD) -> Browser `SpeechRecognition` (`interimResults=true`, EN/ZH) -> FastAPI WebSocket (kiểm tra Origin CSWSH, xác thực Bearer/subprotocol/cookie, hủy barge-in an toàn bằng `asyncio.Event`, tự kết nối lại exponential backoff) -> Gemini `gemini-3.5-flash-lite` kèm **Active Memory Injection** từ sổ cái `LearningMistake` thật -> Browser `speechSynthesis` (`onstart`/`onend`/`onerror` + ngắt khi barge-in + HUD đo p50/p95 và first-audio latency trực tiếp). |
 | **FSRS v4.5 & Thống kê Trung thực** | Thuật toán DSR 17 trọng số (`R = (1 + t / (9 * S))^-1`), suy giảm trí nhớ theo thời gian thực (`now - last_reviewed_at`), sổ cái `LearningMistake`, gợi ý điểm yếu và Dashboard/Analytics trạng thái rỗng trung thực (không chuỗi tuần giả, không huy hiệu hay điểm fallback hardcode). |
-| **Bảo mật & Sẵn sàng Production** | `bcrypt` (12 rounds), HS256 JWT phân tách claim `type` (`access` / `refresh`), xoay vòng refresh token & thu hồi trên DB (`revoked_tokens`), `/auth/demo-login` chỉ bật ở môi trường dev, kiểm tra CSRF `Origin`/`Referer` cho mutation dùng cookie, HSTS ngoài dev, rate limiter cửa sổ trượt sẵn sàng cho Redis (`/login`, `/register`, `/refresh`, AI generate, WS connect), migration `0002_add_generated_exercises`, multi-stage Dockerfiles non-root + `HEALTHCHECK` + CI. |
+| **Bảo mật & Sẵn sàng Production** | `bcrypt` (12 rounds), HS256 JWT phân tách claim `type` (`access` / `refresh`), xoay vòng refresh token & thu hồi trên DB (`revoked_tokens`), `/auth/demo-login` chỉ bật ở môi trường dev, kiểm tra CSRF `Origin`/`Referer` cho mutation dùng cookie (kể cả `/auth/refresh`, `/auth/logout`), HSTS ngoài dev, rate limiter cửa sổ trượt sẵn sàng cho Redis, `AUTO_FALLBACK_SQLITE` chỉ chạy ở `development`, migrations `0001`–`0003`, multi-stage Dockerfiles non-root (`appuser` / `node`) + `HEALTHCHECK` + CI. |
+| **Docker Compose Production Stack (4 Services)** | Đã kiểm chứng chạy thật với `docker compose up --build -d`: cả 4 container `postgres:16-alpine`, `redis:7-alpine`, `api` (`uid=1000(appuser)`), `web` (`uid=1000(node)`) đạt `healthy`, Alembic `0003_widen_cefr_columns (head)` trên PostgreSQL 16 (`25` bảng), `/api/v1/health` xác nhận PostgreSQL + Redis hoạt động thật. Xem [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md). |
 
 ### UNSUPPORTED (Công bố Giới hạn Trung thực)
 
@@ -67,7 +68,6 @@ flowchart LR
 | **Chấm Tự động Thứ tự Nét Chữ Hán** | **UNSUPPORTED.** Bảng viết chữ Hán hiện đếm số nét người dùng viết và hiển thị hướng dẫn tham khảo (`stroke_order_guide`), chưa chấm tự động đúng hướng từng nét. |
 | **AI Offline / Gia sư Giọng nói Offline** | **UNSUPPORTED.** Phụ thuộc dịch vụ nhận diện/tổng hợp giọng nói trực tuyến của trình duyệt và Gemini API. |
 | **IELTS General Training & TOEIC Writing** | **UNSUPPORTED.** Trung tâm luyện thi hiện hỗ trợ IELTS Academic, TOEIC L&R, HSK 3.0 / 2.0 và mô phỏng HSKK. |
-| **Kiểm thử Chạy Thật Docker Compose Runtime** | **BỊ CHẶN cục bộ (BLOCKED).** Lệnh `docker compose config -q` kiểm tra cấu trúc **PASS**, nhưng chưa thể chạy container thực tế do Docker Desktop engine (`//./pipe/dockerDesktopLinuxEngine`) chưa khởi động trên máy kiểm thử. |
 
 ---
 
@@ -97,12 +97,13 @@ Mọi số liệu dưới đây được ghi nhận trực tiếp từ các lư�
 
 | Hạng mục | Lệnh chạy | Kết quả Thực tế |
 | :--- | :--- | :--- |
-| **Backend `pytest`** | `cd apps/api && pytest -v` | **`39 passed`** (20 baseline + 19 test Phase 1–4, DB `:memory:` cô lập) |
-| **Backend E2E Suite** | `cd apps/api && python -m tests.run_all_e2e` | **`46/46 checks passed`** (Phases 1–6) |
+| **Backend Offline (`pytest`)** | `cd apps/api && pytest -m "not live_gemini" -q` | **`41 passed`** (offline tất định với `GEMINI_API_KEY=""`, DB `:memory:` cô lập, 0 gọi mạng) |
+| **Backend Live Gemini (Opt-in)** | `RUN_LIVE_GEMINI_TESTS=1 pytest -m live_gemini -v` | **`4 passed`** (giới hạn cứng 5 request live `gemini-3.5-flash-lite`) |
+| **Backend E2E Suite** | `cd apps/api && python -m tests.run_all_e2e` | **`46/46 checks passed`** (offline tất định trong CI, Phases 1–6) |
 | **Frontend Typecheck & Build** | `cd apps/web && npx tsc --noEmit && npm run build` | **`0` lỗi TypeScript**, build thành công **`15/15` routes** |
-| **Playwright Browser E2E** | `cd apps/web && npx playwright test` | **`9 passed, 1 skipped`** (case mobile-only trên desktop), **`0 failed`**, SHA-256 của `linguaai_dev.db` giữ nguyên |
-| **Alembic Migration** | `alembic upgrade head -> downgrade -1 -> upgrade head` | **PASS** (`0001` & `0002_add_generated_exercises`) |
-| **Docker Compose** | `docker compose config -q` | **PASS** (runtime smoke test **BLOCKED** do Docker Desktop daemon chưa chạy) |
+| **Playwright Browser E2E (Docker Stack)** | `DOCKER_ACCEPTANCE=1 E2E_BASE_URL=http://localhost:13000 npx playwright test` | **`11 passed, 3 skipped`** (lọc viewport), **`0 failed`** trên Docker Postgres 16 + Redis 7 + API/Web non-root (`linguaai_dev.db` giữ nguyên SHA-256) |
+| **Alembic Migration** | `alembic upgrade head -> downgrade -1 -> upgrade head` | **PASS** trên PostgreSQL 16 (`0003_widen_cefr_columns (head)`) và SQLite cô lập |
+| **Docker Compose Runtime** | `docker compose up --build -d` + `/api/v1/health` | **PASS** (4/4 container `healthy`, non-root `uid=1000`, Postgres + Redis live). Chi tiết tại [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md). |
 
 ---
 

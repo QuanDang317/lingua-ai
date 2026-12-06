@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import logging
 from typing import Any
 import uuid
 
@@ -8,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.ai.factory import AIProviderFactory
+from app.ai.gemini_client import GeminiQuotaExceededError
+from app.ai.providers.llm_providers import HybridLLMAdapter
 from app.models.curriculum import (
     Course,
     Exercise,
@@ -29,6 +32,8 @@ from app.schemas.progress import (
     SubmitLessonExerciseResponse,
 )
 from app.services.roadmap_service import ensure_user_progress_initialized
+
+logger = logging.getLogger(__name__)
 
 
 def _normalize_answer(text: str) -> str:
@@ -215,11 +220,26 @@ async def submit_and_evaluate_exercise(
         )
 
         llm_provider = AIProviderFactory.get_llm_provider()
-        remedial_payload = await llm_provider.generate_remedial_drills(
-            language_code=lang_code,
-            failed_skill_tags=failed_skill_tags,
-            mistake_examples=mistake_examples,
-        )
+        try:
+            remedial_payload = await llm_provider.generate_remedial_drills(
+                language_code=lang_code,
+                failed_skill_tags=failed_skill_tags,
+                mistake_examples=mistake_examples,
+                user_id=user_id,
+            )
+        except GeminiQuotaExceededError as exc:
+            logger.warning(
+                "Gemini daily quota exceeded during gatekeeper remedial generation for user %s: %s",
+                user_id,
+                exc.detail,
+            )
+            remedial_payload = await HybridLLMAdapter("adaptive_local").generate_remedial_drills(
+                language_code=lang_code,
+                failed_skill_tags=failed_skill_tags,
+                mistake_examples=mistake_examples,
+            )
+            remedial_payload["fallback"] = True
+            remedial_payload["quota_exceeded"] = True
         ai_summary_vi = str(
             remedial_payload.get(
                 "coach_message_vi",

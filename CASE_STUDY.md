@@ -125,4 +125,4 @@ Implemented across [`apps/api/app/core/security.py`](./apps/api/app/core/securit
 | **Hanzi Stroke-Order Verification** | `UNSUPPORTED` (canvas counts strokes only) | Stroke vector dataset (e.g., Make Me a Hanzi) + directional stroke-order matcher |
 | **Offline Mode** | `UNSUPPORTED` | Local quantized LLM/STT/TTS runtimes (WebGPU / on-device) |
 | **IELTS General & TOEIC Writing** | `UNSUPPORTED` | Dedicated exam rubrics, prompt banks, and timing modules |
-| **Docker Live Runtime Verification** | **BLOCKED locally** (`docker compose config -q` PASS; Docker Desktop engine not running) | Run `docker compose up --build` in an environment with Docker Daemon active and verify `/api/v1/health` across `postgres`, `redis`, `api`, and `web` |
+| **Docker Live Runtime Verification** | **VERIFIED PASS** (PostgreSQL 16 + Redis 7 + non-root API/Web `healthy`; Alembic `0003_widen_cefr_columns` fixed real PostgreSQL `VARCHAR` truncation bugs caught during container acceptance; Playwright `11 passed, 0 failed` on Docker stack) | See [FINAL_ACCEPTANCE_REPORT.md](FINAL_ACCEPTANCE_REPORT.md) |

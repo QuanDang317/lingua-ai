@@ -29,13 +29,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run pytest suite (isolated in-memory SQLite)
+      - name: Run offline pytest suite (isolated in-memory SQLite, zero secrets)
         env:
           APP_ENV: development
           DATABASE_URL: sqlite+aiosqlite:///:memory:
           LOCAL_SQLITE_URL: sqlite+aiosqlite:///:memory:
           AUTO_FALLBACK_SQLITE: "false"
-        run: pytest -v
+          GEMINI_API_KEY: ""
+        run: |
+          pytest -m "not live_gemini" -v
+          python -m tests.run_all_e2e
 
   frontend:
     name: Frontend Typecheck & Production Build

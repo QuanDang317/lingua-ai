@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import Any
+import uuid
 
 
 class LLMProvider(ABC):
@@ -16,6 +17,7 @@ class LLMProvider(ABC):
         language_code: str,
         failed_skill_tags: list[str],
         mistake_examples: list[str] | None = None,
+        user_id: uuid.UUID | str | None = None,
     ) -> dict[str, Any]:
         """Generate targeted remedial drills and Vietnamese diagnostic explanations for failed skill tags."""
         pass

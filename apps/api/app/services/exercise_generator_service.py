@@ -750,9 +750,15 @@ async def generate_listening_exercise(
             if (ctx.avoid_titles or attempt > 0)
             else ""
         )
+        lang_rule = (
+            "IMPORTANT: Write 'title', 'sentences[*].text_target', and 'dictation_blanks[*].expected_word' in Simplified Chinese Hanzi (汉字), NOT Pinyin-only or English.\n"
+            if lang == "zh"
+            else ""
+        )
         prompt = (
-            f"Create a realistic {'Chinese Mandarin (HSK)' if lang == 'zh' else 'English'} listening dialogue exercise "
+            f"Create a {'Chinese Mandarin (HSK)' if lang == 'zh' else 'English'} listening dialogue exercise "
             f"for a Vietnamese learner at level '{ctx.level_code}'.\n"
+            f"{lang_rule}"
             f"Requested topic: {topic or 'Choose an engaging practical or exam-relevant scenario'}.\n"
             f"Learner weak areas to weave in naturally: {ctx.weakness_notes or ['general fluency']}.{avoid_block}\n\n"
             "Return STRICT JSON with keys:\n"
@@ -1051,9 +1057,15 @@ async def generate_reading_passage(
             if (ctx.avoid_titles or attempt > 0)
             else ""
         )
+        lang_rule = (
+            "IMPORTANT: Write 'title', 'paragraphs_raw', and 'key_vocabulary[*].token' in Simplified Chinese Hanzi (汉字), NOT Pinyin-only or English.\n"
+            if lang == "zh"
+            else ""
+        )
         prompt = (
             f"Create an interactive {'Chinese Mandarin' if lang == 'zh' else 'English'} reading comprehension passage "
             f"at level '{ctx.level_code}' for a Vietnamese learner.\n"
+            f"{lang_rule}"
             f"Requested topic: {topic or 'Choose an informative cultural, technology, or everyday life article'}.\n"
             f"Learner weak areas to reinforce: {ctx.weakness_notes or ['reading inference & vocabulary']}.{avoid_block}\n\n"
             "Return STRICT JSON with keys:\n"

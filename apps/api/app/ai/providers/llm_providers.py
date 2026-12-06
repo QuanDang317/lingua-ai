@@ -1,7 +1,8 @@
 import logging
 from typing import Any
+import uuid
 
-from app.ai.gemini_client import gemini_client
+from app.ai.gemini_client import GeminiQuotaExceededError, gemini_client
 from app.ai.interfaces.llm import LLMProvider, PronunciationProvider
 from app.core.config import settings
 
@@ -158,6 +159,7 @@ class HybridLLMAdapter(LLMProvider):
         language_code: str,
         failed_skill_tags: list[str],
         mistake_examples: list[str] | None = None,
+        user_id: uuid.UUID | str | None = None,
     ) -> dict[str, Any]:
         tags = failed_skill_tags or (
             ["en_present_simple"] if language_code == "en" else ["zh_tone_3_sandhi"]
@@ -168,11 +170,13 @@ class HybridLLMAdapter(LLMProvider):
         if self._configured_provider == "gemini" and settings.GEMINI_API_KEY:
             try:
                 live_result = await self._call_gemini_remedial(
-                    language_code, tags, mistake_examples or []
+                    language_code, tags, mistake_examples or [], user_id=user_id
                 )
                 if live_result:
                     return live_result
                 fallback_used = True
+            except GeminiQuotaExceededError:
+                raise
             except Exception as exc:
                 fallback_used = True
                 logger.warning("Gemini API call fallback triggered: %s", exc)
@@ -237,7 +241,11 @@ class HybridLLMAdapter(LLMProvider):
         }
 
     async def _call_gemini_remedial(
-        self, language_code: str, tags: list[str], mistake_examples: list[str]
+        self,
+        language_code: str,
+        tags: list[str],
+        mistake_examples: list[str],
+        user_id: uuid.UUID | str | None = None,
     ) -> dict[str, Any] | None:
         prompt = (
             f"Bạn là Giáo viên bản xứ của LinguaAI dạy ngôn ngữ '{language_code}'. "
@@ -245,7 +253,7 @@ class HybridLLMAdapter(LLMProvider):
             "Hãy trả về JSON có trường 'coach_message_vi' và mảng 'drills' gồm các object "
             "(skill_tag, title_vi, grammar_or_phonetic_rule_vi, practice_question, options [4 phần tử], correct_answer, explanation_vi)."
         )
-        res = await gemini_client.generate_json(prompt=prompt)
+        res = await gemini_client.generate_json(prompt=prompt, user_id=user_id)
         parsed = dict(res.data)
         if not isinstance(parsed.get("drills"), list) or not parsed["drills"]:
             return None

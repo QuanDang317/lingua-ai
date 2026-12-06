@@ -75,6 +75,18 @@ def _strip_json_fences(raw_text: str) -> str:
     return cleaned
 
 
+def _parse_gemini_json(raw_text: str) -> Any:
+    cleaned = _strip_json_fences(raw_text)
+    try:
+        return json.loads(cleaned, strict=False)
+    except json.JSONDecodeError:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            return json.loads(cleaned[start : end + 1], strict=False)
+        raise
+
+
 class GeminiClient:
     """Async Gemini client calling v1beta generateContent with JSON mime type."""
 
@@ -188,9 +200,25 @@ class GeminiClient:
                     body = resp.json()
                     candidates = body.get("candidates") or []
                     parts = candidates[0]["content"]["parts"]
-                    raw_text = parts[0]["text"]
-                    parsed = json.loads(_strip_json_fences(raw_text))
+                    non_thought_texts = [
+                        p["text"]
+                        for p in parts
+                        if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str)
+                    ]
+                    raw_text = "\n".join(non_thought_texts) if non_thought_texts else str(parts[0]["text"])
+                    parsed = _parse_gemini_json(raw_text)
                 except Exception as exc:
+                    finish_reason = (
+                        candidates[0].get("finishReason")
+                        if isinstance(candidates, list) and candidates and isinstance(candidates[0], dict)
+                        else None
+                    )
+                    logger.warning(
+                        "Gemini JSON parse failed (%s, finishReason=%s): %s",
+                        type(exc).__name__,
+                        finish_reason,
+                        exc,
+                    )
                     raise GeminiValidationError(
                         f"Gemini returned malformed JSON structure: {type(exc).__name__}"
                     ) from exc
