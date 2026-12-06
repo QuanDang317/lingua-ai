@@ -655,8 +655,8 @@ async def complete_session_and_build_report(
             ),
         ]
         coach_summary_vi = (
-            f"Bạn đã hoàn thành {total_turns} lượt phản xạ tiếng Trung với tốc độ trung bình {avg_wpm} âm tiết/phút. "
-            f"Điểm thanh điệu & biến điệu đạt {avg_pron}%. "
+            f"Bạn đã hoàn thành {total_turns} lượt phản xạ tiếng Trung với tốc độ ước tính {avg_wpm} âm tiết/phút. "
+            f"Điểm luyện tập văn bản & quy tắc Pinyin (Text Heuristic) đạt {avg_pron}% (chưa bật chấm âm thanh F0/DSP). "
             + (
                 f"Hệ thống phát hiện {mistakes_count} lỗi cấu trúc câu/lượng từ và đã lưu vào Sổ cái lỗi sai để ôn tập."
                 if mistakes_count > 0
@@ -696,8 +696,8 @@ async def complete_session_and_build_report(
             ),
         ]
         coach_summary_vi = (
-            f"Bạn đã thực hiện {total_turns} lượt hội thoại tiếng Anh với tốc độ {avg_wpm} WPM. "
-            f"Độ chính xác ngữ âm IPA & nối âm đạt {avg_pron}%. "
+            f"Bạn đã thực hiện {total_turns} lượt hội thoại tiếng Anh với tốc độ ước tính {avg_wpm} WPM. "
+            f"Điểm luyện tập văn bản & mẫu câu (Text Heuristic) đạt {avg_pron}% (chưa bật phân tích âm học DSP). "
             + (
                 f"AI Tutor đã dùng kỹ thuật Implicit Recasting để sửa {mistakes_count} lỗi ngữ pháp và cập nhật vào Sổ cái lỗi sai."
                 if mistakes_count > 0

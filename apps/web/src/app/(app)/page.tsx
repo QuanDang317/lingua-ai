@@ -95,7 +95,7 @@ export default function MainDashboardPage() {
               </span>
             </div>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-              Hello, Minh Nguyen 👋
+              Hello, {data.user_full_name || "Learner"} 👋
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
               {activeLanguage === "zh" ? (

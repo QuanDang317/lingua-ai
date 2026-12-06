@@ -3,6 +3,7 @@ import uuid
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -229,7 +230,14 @@ async def refresh_access_token(db: AsyncSession, refresh_token_str: str) -> Toke
 
     # Rotate refresh token: persist old JTI in DB blocklist so it cannot be replayed.
     db.add(RevokedToken(jti=jti, user_id=user.id, expires_at=expires_at))
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has been revoked",
+        ) from exc
 
     return TokenResponse(
         access_token=create_access_token(user.id, {"email": user.email}),
@@ -260,4 +268,7 @@ async def revoke_refresh_token(db: AsyncSession, refresh_token_str: str) -> None
     ).scalar_one_or_none()
     if existing is None:
         db.add(RevokedToken(jti=jti, user_id=user_id, expires_at=expires_at))
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()

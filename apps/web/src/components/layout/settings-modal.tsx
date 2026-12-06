@@ -90,19 +90,19 @@ export function SettingsModal() {
           <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 dark:border-slate-800 bg-stone-50/80 dark:bg-slate-950/60 px-4 py-3.5">
             <div className="flex items-center gap-3 min-w-0">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[#0F766E] text-sm font-bold text-white shadow-none">
-                {(user?.full_name || "M").charAt(0).toUpperCase()}
+                {(user?.full_name || "L").charAt(0).toUpperCase()}
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Minh Nguyen
+                    {user?.full_name || "Learner"}
                   </span>
                   <span className="rounded-md bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
                     Online
                   </span>
                 </div>
                 <div className="truncate text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                  {user?.email || "learner@lingua.ai"}
+                  {user?.email || ""}
                 </div>
               </div>
             </div>

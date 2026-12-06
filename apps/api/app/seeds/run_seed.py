@@ -5,6 +5,7 @@ import logging
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import AsyncSessionLocal, Base, engine
 from app.core.security import hash_password
 from app.models.curriculum import Course, LearningPath, Lesson, ProficiencyLevel
@@ -125,7 +126,11 @@ async def _seed_all_data(db: AsyncSession) -> None:
         )
     )
 
-    # 4. Create Demo Learner Account (learner@lingua.ai / LinguaAI@2026)
+    # 4. Seed Demo Learner Account & sample state ONLY in development
+    if settings.APP_ENV.strip().lower() != "development":
+        logger.info("Skipping demo user seeding outside development environment (APP_ENV=%s).", settings.APP_ENV)
+        return
+
     demo_user = User(
         email="learner@lingua.ai",
         hashed_password=hash_password("LinguaAI@2026"),
@@ -323,13 +328,14 @@ async def _seed_all_data(db: AsyncSession) -> None:
         duration_seconds=340,
         status="completed",
         post_session_report_json={
-            "overall_score": 84.5,
-            "pronunciation_or_tone_score": 82.0,
-            "fluency_wpm": 124,
+            "assessment_mode": "text_heuristic_practice",
+            "acoustic_dsp_available": False,
+            "overall_score": 0.0,
+            "pronunciation_or_tone_score": 0.0,
+            "fluency_wpm": 0,
             "coach_summary_vi": (
-                "Bạn giữ mạch phản xạ rất tốt và đã áp dụng nối âm 'work in an office' tự nhiên. "
-                "Tuy nhiên khi kể về tuần trước, bạn vẫn quên chia quá khứ đơn 2 lần ('go' thay vì 'went'). "
-                "AI đã lưu lỗi này ở mức Priority: HIGH để chủ động kiểm tra lại bạn vào buổi nói ngày mai."
+                "Phiên luyện tập text-heuristic mẫu: ghi nhận lỗi chia thì quá khứ đơn ('go' -> 'went') "
+                "vào Sổ cái lỗi sai để AI Tutor chủ động nhắc lại bằng Implicit Recasting."
             ),
             "highlights": [
                 {
@@ -351,12 +357,14 @@ async def _seed_all_data(db: AsyncSession) -> None:
         duration_seconds=290,
         status="completed",
         post_session_report_json={
-            "overall_score": 86.0,
-            "pronunciation_or_tone_score": 83.5,
-            "fluency_wpm": 108,
+            "assessment_mode": "text_heuristic_practice",
+            "acoustic_dsp_available": False,
+            "overall_score": 0.0,
+            "pronunciation_or_tone_score": 0.0,
+            "fluency_wpm": 0,
             "coach_summary_vi": (
-                "Thanh mẫu quặt lưỡi 'zh/ch/sh' trong từ '准备 (zhǔnbèi)' và '老师 (lǎoshī)' đạt độ chính xác 91%. "
-                "Lưu ý biến điệu Thanh 3 ở cụm '很好 (hén hǎo)' và đặt trạng ngữ địa điểm '在学校' trước động từ '学习'."
+                "Phiên luyện tập text-heuristic mẫu: ghi chú quy tắc biến điệu Thanh 3 ('很好 -> hén hǎo') "
+                "và trật tự trạng ngữ địa điểm '在学校' trước động từ '学习'."
             ),
             "highlights": [
                 {

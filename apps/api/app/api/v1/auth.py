@@ -76,7 +76,7 @@ async def login_endpoint(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     client_ip = request.client.host if request.client else "unknown"
-    retry_after = login_rate_limiter.check_and_record(client_ip, str(payload.email))
+    retry_after = login_rate_limiter.check(client_ip, str(payload.email))
     if retry_after is not None:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -84,7 +84,13 @@ async def login_endpoint(
             headers={"Retry-After": str(retry_after)},
         )
 
-    user, tokens = await authenticate_user(db, payload)
+    try:
+        user, tokens = await authenticate_user(db, payload)
+    except HTTPException:
+        login_rate_limiter.record_attempt(client_ip, str(payload.email), success=False)
+        raise
+
+    login_rate_limiter.record_attempt(client_ip, str(payload.email), success=True)
     _set_auth_cookies(response, tokens)
     return {
         "user": UserMeResponse.model_validate(user).model_dump(mode="json"),

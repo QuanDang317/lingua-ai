@@ -11,9 +11,10 @@ import { LanguageCode } from "@/types";
 export default function LoginPage() {
   const router = useRouter();
   const { setUserState } = useApp();
+  const isDev = process.env.NODE_ENV === "development";
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [email, setEmail] = useState("learner@lingua.ai");
-  const [password, setPassword] = useState("LinguaAI@2026");
+  const [email, setEmail] = useState(isDev ? "learner@lingua.ai" : "");
+  const [password, setPassword] = useState(isDev ? "LinguaAI@2026" : "");
   const [fullName, setFullName] = useState("Học viên Mới");
   const [lang, setLang] = useState<LanguageCode>("zh");
   const [loading, setLoading] = useState(false);
@@ -185,16 +186,18 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="mt-5 border-t border-stone-200 dark:border-slate-800 pt-4">
-          <button
-            type="button"
-            onClick={handleQuickDemo}
-            className="flex w-full items-center justify-center gap-2 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 hover:bg-stone-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
-          >
-            <UserCheck className="h-4 w-4 text-[#0F766E] dark:text-teal-400" />
-            <span>Vào nhanh tài khoản mẫu (Demo Learner)</span>
-          </button>
-        </div>
+        {isDev && (
+          <div className="mt-5 border-t border-stone-200 dark:border-slate-800 pt-4">
+            <button
+              type="button"
+              onClick={handleQuickDemo}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-stone-200 dark:border-slate-700 bg-stone-50 hover:bg-stone-100 dark:bg-slate-800/80 dark:hover:bg-slate-800 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition"
+            >
+              <UserCheck className="h-4 w-4 text-[#0F766E] dark:text-teal-400" />
+              <span>Vào nhanh tài khoản mẫu (Demo Learner)</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

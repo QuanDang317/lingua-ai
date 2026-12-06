@@ -3,12 +3,13 @@ import uuid
 
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.factory import AIProviderFactory
 from app.api.deps import ACCESS_COOKIE_NAME, get_current_user
+from app.core.config import get_allowed_origins
 import app.core.database as db_core
 from app.core.database import get_db
 from app.core.security import decode_access_token
@@ -191,11 +192,20 @@ async def voice_realtime_websocket_endpoint(
 ) -> None:
     """
     Bidirectional Speaking Practice WebSocket Gateway:
-    - Rejects URL query-string `?token=` and unauthenticated/non-access tokens BEFORE `accept()`.
+    - Enforces Origin allowlist (CSWSH protection) BEFORE `accept()`.
+    - Rejects URL query-string tokens (`?token=`, `?access_token=`, `?jwt=`) and non-access tokens BEFORE `accept()`.
     - Verifies user identity and `conversation_id` ownership BEFORE `accept()`.
     - Supports `client.audio_chunk`, `client.barge_in`, `client.utterance`, and `ping`.
     """
-    if "token" in websocket.query_params:
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin.strip().rstrip("/") not in get_allowed_origins():
+        await websocket.close(
+            code=status.WS_1008_POLICY_VIOLATION,
+            reason="Origin not allowed",
+        )
+        return
+
+    if any(k in websocket.query_params for k in ("token", "access_token", "jwt")):
         await websocket.close(
             code=status.WS_1008_POLICY_VIOLATION,
             reason="Query-string JWT authentication is disabled",
@@ -260,7 +270,18 @@ async def voice_realtime_websocket_endpoint(
 
     try:
         while True:
-            raw_msg: dict[str, Any] = await websocket.receive_json()
+            try:
+                raw_msg = await websocket.receive_json()
+                if not isinstance(raw_msg, dict):
+                    raise ValueError("Payload must be a JSON object")
+            except WebSocketDisconnect:
+                raise
+            except Exception:
+                await websocket.send_json(
+                    {"type": "error", "detail": "Invalid message payload"}
+                )
+                continue
+
             event_type = raw_msg.get("type", "")
 
             if event_type == "ping":
@@ -292,6 +313,18 @@ async def voice_realtime_websocket_endpoint(
                 if not spoken_text:
                     continue
 
+                try:
+                    turn_payload = ProcessVoiceTurnRequest(
+                        spoken_text=spoken_text,
+                        audio_duration_ms=int(raw_msg.get("audio_duration_ms", 3200)),
+                        speech_speed=float(raw_msg.get("speech_speed", 1.0)),
+                    )
+                except (ValueError, TypeError, ValidationError):
+                    await websocket.send_json(
+                        {"type": "error", "detail": "Invalid message payload"}
+                    )
+                    continue
+
                 await websocket.send_json(
                     {"type": "server.state_change", "tutor_state": "processing"}
                 )
@@ -301,11 +334,7 @@ async def voice_realtime_websocket_endpoint(
                         db=db,
                         user_id=user_id,
                         conversation_id=conversation_id,
-                        payload=ProcessVoiceTurnRequest(
-                            spoken_text=spoken_text,
-                            audio_duration_ms=int(raw_msg.get("audio_duration_ms", 3200)),
-                            speech_speed=float(raw_msg.get("speech_speed", 1.0)),
-                        ),
+                        payload=turn_payload,
                     )
 
                 # Path A: Conversational Reply

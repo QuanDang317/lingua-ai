@@ -177,13 +177,14 @@ async def get_dashboard_overview(
     ).scalars().all()
     mistakes_schema = [MistakeLedgerItemSchema.model_validate(m) for m in mistakes_rows]
 
-    # Fetch latest AI Voice Tutor Conversation Feedback
+    # Fetch latest completed AI Voice Tutor Conversation Feedback
     conv_row = (
         await db.execute(
             select(AIConversation)
             .where(
                 AIConversation.user_id == user.id,
                 AIConversation.language_code == lang_code,
+                AIConversation.status == "completed",
             )
             .order_by(AIConversation.created_at.desc())
             .limit(1)
@@ -200,20 +201,20 @@ async def get_dashboard_overview(
             target_level=conv_row.target_level,
             duration_seconds=conv_row.duration_seconds,
             created_at=conv_row.created_at,
-            overall_score=float(rep.get("overall_score", 84.0)),
-            pronunciation_or_tone_score=float(rep.get("pronunciation_or_tone_score", 82.5)),
-            fluency_wpm=int(rep.get("fluency_wpm", 118)),
+            overall_score=float(rep.get("overall_score") or 0.0),
+            pronunciation_or_tone_score=float(rep.get("pronunciation_or_tone_score") or 0.0),
+            fluency_wpm=int(rep.get("fluency_wpm") or 0),
             coach_summary_vi=str(
                 rep.get(
                     "coach_summary_vi",
-                    "Phản xạ hội thoại tự nhiên; AI Tutor đã lưu các lỗi phát âm/ngữ pháp vào bộ nhớ chủ động cho buổi nói tiếp theo.",
+                    "Phiên luyện nói text-heuristic đã hoàn tất; AI Tutor đã lưu các mẫu lỗi vào bộ nhớ chủ động.",
                 )
             ),
             highlights=rep.get("highlights", []),
         )
 
     return DashboardOverviewResponse(
-        user_full_name="Minh Nguyen",
+        user_full_name=user.full_name,
         active_language_code=lang_code,
         active_language_name=language.name,
         active_language_native=language.native_name,

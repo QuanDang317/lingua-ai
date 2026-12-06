@@ -3,7 +3,17 @@ from typing import Literal
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT_ENV_PATH = Path(__file__).resolve().parents[4] / ".env"
+def resolve_root_env_path(config_file: Path | str = __file__) -> Path:
+    """Resolve `<repo_root>/.env` safely even inside shallow container layouts like `/app/app/core/config.py`."""
+    parents = Path(config_file).resolve().parents
+    for parent in parents[:5]:
+        candidate = parent / ".env"
+        if candidate.exists():
+            return candidate
+    return parents[min(4, len(parents) - 1)] / ".env"
+
+
+ROOT_ENV_PATH = resolve_root_env_path()
 DEFAULT_JWT_SECRET_KEY = "linguaai-super-secret-jwt-key-change-in-production-2026"
 WEAK_JWT_SECRETS = {
     DEFAULT_JWT_SECRET_KEY,
@@ -27,6 +37,7 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     API_V1_STR: str = "/api/v1"
     FRONTEND_URL: str = "http://localhost:3000"
+    CORS_ORIGINS: str = ""
 
     DATABASE_URL: str = "postgresql+asyncpg://lingua:lingua_secret@localhost:5432/linguaai"
     LOCAL_SQLITE_URL: str = "sqlite+aiosqlite:///./linguaai_dev.db"
@@ -71,3 +82,20 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def get_allowed_origins() -> list[str]:
+    """Return explicit CORS/WebSocket origins; localhost defaults apply in development only."""
+    origins: list[str] = []
+    if settings.FRONTEND_URL.strip():
+        origins.append(settings.FRONTEND_URL.strip().rstrip("/"))
+    if settings.CORS_ORIGINS.strip():
+        for raw in settings.CORS_ORIGINS.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if cleaned and cleaned not in origins:
+                origins.append(cleaned)
+    if settings.APP_ENV.strip().lower() == "development":
+        for dev_origin in ("http://localhost:3000", "http://127.0.0.1:3000"):
+            if dev_origin not in origins:
+                origins.append(dev_origin)
+    return origins

@@ -110,8 +110,8 @@ class SlidingWindowRateLimiter:
             self._buckets[key] = bucket
         bucket.append(now)
 
-    def check_and_record(self, ip: str, email: str) -> int | None:
-        """Return retry_after_seconds if blocked, otherwise record attempt and return None."""
+    def check(self, ip: str, email: str) -> int | None:
+        """Return retry_after_seconds if IP or email limit is exceeded, else None."""
         now = time.monotonic()
         ip_key = f"ip:{ip or 'unknown'}"
         email_key = f"email:{email.strip().lower()}"
@@ -119,11 +119,26 @@ class SlidingWindowRateLimiter:
         for key, limit in ((email_key, self.max_attempts_per_email), (ip_key, self.max_attempts_per_ip)):
             bucket = self._prune_key(key, now)
             if bucket is not None and len(bucket) >= limit:
-                retry_after = max(1, int(self.window_seconds - (now - bucket[0])))
-                return retry_after
+                return max(1, int(self.window_seconds - (now - bucket[0])))
+        return None
 
-        self._record_key(email_key, now)
+    def record_attempt(self, ip: str, email: str, success: bool) -> None:
+        """Record IP attempt and failed email attempt; clear email failure bucket on success."""
+        now = time.monotonic()
+        ip_key = f"ip:{ip or 'unknown'}"
+        email_key = f"email:{email.strip().lower()}"
         self._record_key(ip_key, now)
+        if success:
+            self._buckets.pop(email_key, None)
+        else:
+            self._record_key(email_key, now)
+
+    def check_and_record(self, ip: str, email: str) -> int | None:
+        """Backward-compatible check + failed attempt recording helper."""
+        retry_after = self.check(ip, email)
+        if retry_after is not None:
+            return retry_after
+        self.record_attempt(ip, email, success=False)
         return None
 
     def reset(self) -> None:

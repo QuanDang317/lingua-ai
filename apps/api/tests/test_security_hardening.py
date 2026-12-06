@@ -10,10 +10,22 @@ from pydantic import ValidationError
 from starlette.websockets import WebSocketDisconnect
 
 from app.ai.factory import AIProviderFactory
-from app.core.config import DEFAULT_JWT_SECRET_KEY, Settings, settings
-from app.core.database import ACTIVE_DATABASE_URL
+from app.core.config import (
+    DEFAULT_JWT_SECRET_KEY,
+    ROOT_ENV_PATH,
+    Settings,
+    resolve_root_env_path,
+    settings,
+)
+from app.core.database import ACTIVE_DATABASE_URL, Base
 from app.core.security import decode_access_token, login_rate_limiter
 from app.main import app
+from app.models.user import Language, User
+from app.seeds.run_seed import _seed_all_data
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 
 def _register_user(client: TestClient, prefix: str) -> tuple[dict, str, str]:
@@ -287,13 +299,14 @@ def test_open_roadmap_and_assessment_submit_consistency() -> None:
 
 
 def test_database_is_isolated_in_memory_and_dev_db_untouched() -> None:
-    """Verify tests run strictly against :memory: and never read or modify disk linguaai_dev.db."""
+    """Verify tests run strictly against :memory: and never create or modify disk linguaai_dev.db."""
     assert ":memory:" in ACTIVE_DATABASE_URL
 
+    api_root = Path(__file__).resolve().parents[1]
     repo_root = Path(__file__).resolve().parents[3]
     db_candidates = [
         repo_root / "linguaai_dev.db",
-        repo_root / "apps" / "api" / "linguaai_dev.db",
+        api_root / "linguaai_dev.db",
     ]
     before = {
         p: (p.stat().st_mtime_ns, p.stat().st_size)
@@ -317,5 +330,209 @@ def test_database_is_isolated_in_memory_and_dev_db_untouched() -> None:
 
     asyncio.run(_exercise_db())
 
-    for p, prev_stat in before.items():
-        assert (p.stat().st_mtime_ns, p.stat().st_size) == prev_stat
+    for p in db_candidates:
+        if p in before:
+            assert (p.stat().st_mtime_ns, p.stat().st_size) == before[p]
+        else:
+            assert not p.exists()
+
+
+def test_root_env_path_resolution_local_and_shallow_docker() -> None:
+    """ROOT_ENV_PATH resolves to `<repo_root>/.env` locally and never raises IndexError in shallow containers."""
+    repo_root = Path(__file__).resolve().parents[3]
+    assert ROOT_ENV_PATH == repo_root / ".env"
+
+    shallow = resolve_root_env_path(Path("/app/app/core/config.py"))
+    assert shallow.name == ".env"
+
+
+def test_websocket_origin_cswsh_cookie_auth_and_malformed_frames() -> None:
+    """WS enforces Origin allowlist before accept(), supports HttpOnly cookies, and survives malformed JSON frames."""
+    with TestClient(app) as client:
+        email = f"ws-cswsh-{uuid.uuid4().hex[:8]}@lingua.ai"
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPass!2026",
+                "full_name": "WS Security Tester",
+                "active_language_code": "en",
+            },
+        )
+        assert reg.status_code == 201
+        access_tok = reg.json()["tokens"]["access_token"]
+
+        sess = client.post(
+            "/api/v1/voice/sessions",
+            json={"language_code": "en", "mode": "ielts_speaking"},
+        )
+        assert sess.status_code == 201
+        conv_id = sess.json()["conversation_id"]
+
+        # 1) Reject disallowed Origin (CSWSH) before accept
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(
+                f"/api/v1/voice/ws/{conv_id}",
+                headers={"Origin": "https://evil.example"},
+            ):
+                pass
+
+        # 2) Reject ?access_token= and ?jwt= query params before accept
+        for q_param in ("access_token", "jwt"):
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect(f"/api/v1/voice/ws/{conv_id}?{q_param}={access_tok}"):
+                    pass
+
+        # 3) Allowed origin + HttpOnly cookie authenticates cleanly and survives malformed frames
+        with client.websocket_connect(
+            f"/api/v1/voice/ws/{conv_id}",
+            headers={"Origin": "http://localhost:3000"},
+        ) as ws:
+            connected = ws.receive_json()
+            assert connected["type"] == "server.connected"
+
+            ws.send_text("{malformed-json")
+            err1 = ws.receive_json()
+            assert err1 == {"type": "error", "detail": "Invalid message payload"}
+
+            ws.send_json(["unexpected", "array"])
+            err2 = ws.receive_json()
+            assert err2 == {"type": "error", "detail": "Invalid message payload"}
+
+            ws.send_json(
+                {
+                    "type": "client.utterance",
+                    "spoken_text": "Hello",
+                    "audio_duration_ms": "not-an-int",
+                }
+            )
+            err3 = ws.receive_json()
+            assert err3 == {"type": "error", "detail": "Invalid message payload"}
+
+            ws.send_json({"type": "ping"})
+            assert ws.receive_json() == {"type": "pong"}
+
+
+def test_production_seed_skips_demo_user(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seeding under APP_ENV='production' creates curriculum tables without seeding demo user learner@lingua.ai."""
+    monkeypatch.setattr(settings, "APP_ENV", "production")
+
+    async def _run() -> None:
+        iso_engine = create_async_engine(
+            "sqlite+aiosqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        async with iso_engine.begin() as conn:
+            await conn.run_sync(Base.metadata.create_all)
+
+        session_maker = async_sessionmaker(bind=iso_engine, class_=AsyncSession, expire_on_commit=False)
+        async with session_maker() as db:
+            await _seed_all_data(db)
+            await db.commit()
+            users_count = (await db.execute(select(func.count(User.id)))).scalar() or 0
+            langs_count = (await db.execute(select(func.count(Language.code)))).scalar() or 0
+            assert langs_count == 2
+            assert users_count == 0
+        await iso_engine.dispose()
+
+    asyncio.run(_run())
+
+
+def test_concurrent_refresh_rotation_handles_integrity_error_as_401(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Concurrent/duplicate refresh rotation returns clean 401 rather than 500 on IntegrityError."""
+    with TestClient(app) as client:
+        _user, _access, refresh_tok = _register_user(client, "race")
+
+    async def _concurrent() -> None:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            r1, r2 = await asyncio.gather(
+                ac.post("/api/v1/auth/refresh", json={"refresh_token": refresh_tok}),
+                ac.post("/api/v1/auth/refresh", json={"refresh_token": refresh_tok}),
+            )
+            statuses = sorted([r1.status_code, r2.status_code])
+            assert statuses == [200, 401], f"Unexpected statuses: {statuses}"
+
+    asyncio.run(_concurrent())
+
+    # Also verify explicit IntegrityError branch during commit translates cleanly to 401
+    with TestClient(app) as client:
+        _user, _access, refresh_tok_2 = _register_user(client, "race-int")
+        orig_commit = AsyncSession.commit
+
+        async def _raising_commit(self: AsyncSession) -> None:
+            raise IntegrityError("INSERT INTO revoked_tokens", {}, Exception("UNIQUE constraint failed"))
+
+        monkeypatch.setattr(AsyncSession, "commit", _raising_commit)
+        r_err = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_tok_2})
+        monkeypatch.setattr(AsyncSession, "commit", orig_commit)
+        assert r_err.status_code == 401
+        assert r_err.json()["detail"] == "Refresh token has been revoked"
+
+
+def test_dashboard_overview_honest_user_name_and_zero_turn_voice() -> None:
+    """Dashboard returns authenticated user.full_name and omits active/unscored voice fallbacks."""
+    with TestClient(app) as client:
+        email = f"alice-{uuid.uuid4().hex[:8]}@lingua.ai"
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPass!2026",
+                "full_name": "Alice Chen",
+                "active_language_code": "en",
+            },
+        )
+        assert reg.status_code == 201
+        headers = {"Authorization": f"Bearer {reg.json()['tokens']['access_token']}"}
+
+        # Active 0-turn session should NOT appear as completed recent_voice_feedback
+        sess = client.post(
+            "/api/v1/voice/sessions",
+            headers=headers,
+            json={"language_code": "en", "mode": "ielts_speaking"},
+        )
+        assert sess.status_code == 201
+        conv_id = sess.json()["conversation_id"]
+
+        dash_active = client.get("/api/v1/dashboard/overview?lang=en", headers=headers)
+        assert dash_active.status_code == 200
+        d1 = dash_active.json()
+        assert d1["user_full_name"] == "Alice Chen"
+        assert d1["recent_voice_feedback"] is None
+
+        # Complete with 0 turns -> scores must be 0.0 / 0 (never 84.0 / 82.5 / 118)
+        comp = client.post(f"/api/v1/voice/sessions/{conv_id}/complete", headers=headers)
+        assert comp.status_code == 200
+
+        dash_done = client.get("/api/v1/dashboard/overview?lang=en", headers=headers)
+        assert dash_done.status_code == 200
+        d2 = dash_done.json()
+        assert d2["user_full_name"] == "Alice Chen"
+        assert d2["recent_voice_feedback"] is not None
+        assert d2["recent_voice_feedback"]["overall_score"] == 0.0
+        assert d2["recent_voice_feedback"]["pronunciation_or_tone_score"] == 0.0
+        assert d2["recent_voice_feedback"]["fluency_wpm"] == 0
+
+
+def test_successful_login_resets_email_failure_bucket() -> None:
+    """Valid logins clear per-email failure counts while repeated failures still trigger 429."""
+    with TestClient(app) as client:
+        user, _access, _refresh = _register_user(client, "valid-reset")
+        email = user["email"]
+        login_rate_limiter.reset()
+
+        for _ in range(4):
+            assert client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"}).status_code == 401
+
+        # Successful login clears email bucket
+        assert client.post("/api/v1/auth/login", json={"email": email, "password": "StrongPass!2026"}).status_code == 200
+
+        # Another 4 failures still allowed before hitting max_attempts_per_email (5)
+        for _ in range(4):
+            assert client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"}).status_code == 401
+        assert client.post("/api/v1/auth/login", json={"email": email, "password": "wrong"}).status_code == 401
+        assert client.post("/api/v1/auth/login", json={"email": email, "password": "StrongPass!2026"}).status_code == 429
